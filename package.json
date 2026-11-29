@@ -16,13 +16,20 @@
     "new-agent": "tsx scripts/new-agent.ts",
     "typecheck": "tsc",
     "test": "vitest run",
-    "check": "npm run typecheck && npm run lint:harness && npm test"
+    "check": "npm run typecheck && npm run lint:harness && npm test",
+    "serve:http": "tsx surfaces/http/server.ts",
+    "serve:mcp": "tsx surfaces/mcp/server.ts",
+    "serve:discord": "tsx surfaces/discord/bot.ts"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.332",
     "@anthropic-ai/sdk": "^1.14.0",
+    "@hono/node-server": "^2.1.11",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@openai/agents": "^0.22.0",
+    "@opentelemetry/api": "^1.10.0",
+    "discord.js": "^14.28.1",
+    "hono": "^4.13.23",
     "openai": "^7.65.0",
     "zod": "^4.6.7"
   },

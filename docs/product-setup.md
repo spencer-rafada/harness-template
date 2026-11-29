@@ -15,6 +15,7 @@ harness-template              the base: core only, no product code
 | `src/` | harness-template | in harness-template first, then merged into products |
 | `shared/` | the product | in the product repo |
 | `agents/` | the product | in the product repo |
+| `surfaces/` | both | `surfaces/core` and the included surfaces come from harness-template; add your own surfaces in the product repo |
 
 ## Start a product
 
@@ -45,6 +46,11 @@ If the core needs a change, make it in `harness-template`, then merge it into ea
 If a product truly needs different core behavior, add an option to the core instead of forking it.
 
 ## When an agent is ready for users
+
+Use a ready surface (`npm run serve:http`, `serve:mcp`, `serve:discord`) — see `docs/surfaces.md`.
+Or call a runtime directly from your own app:
+
+## Calling an agent from code
 
 Surfaces (web app, Discord bot, API) import the agent and call `runAgent`:
 

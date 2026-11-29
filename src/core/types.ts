@@ -230,6 +230,8 @@ export const DEFAULT_BUDGETS: Budgets = {
 
 export interface AgentConfig {
   name: string;
+  /** One line: what this agent does and when to use it. Shown in surfaces (API, MCP, chat). */
+  description?: string;
   /** Short, hand-written instructions. Every line should trace back to a real failure. */
   instructions: string;
   tools: Tool[];

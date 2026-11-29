@@ -7,6 +7,7 @@ A readable baseline for building **agent harnesses** in TypeScript — one harne
 - **Model-agnostic.** Anthropic, OpenAI, or any OpenAI-compatible API (OpenRouter, Ollama, vLLM). Add a provider in one file.
 - **Tool-agnostic.** Your own zod-validated tools, MCP servers, sub-agents, or sandboxed code execution.
 - **Pluggable runtimes.** Run the loop with the template's own engine (any model), the **Claude Agent SDK**, or the **OpenAI Agents SDK** — same agents, checks, and evals. See [docs/runtimes.md](docs/runtimes.md).
+- **Ready-to-use surfaces.** HTTP API (with live events and approvals), MCP server, and Discord bot. See [docs/surfaces.md](docs/surfaces.md).
 - **Guides, sensors, and a steering loop** built in — the framework from Fowler, Anthropic, OpenAI, LangChain, Stripe, Manus, and HumanLayer ([docs/sources.md](docs/sources.md)).
 
 ## Quick start
@@ -34,6 +35,7 @@ npm run improve -- --agent example-stats
 | `npm run improve -- --agent <agent>` | A model proposes harness changes from traces; you review and apply |
 | `npm run lint:harness` | Lints instructions, tools, skills, sensors, evals (runs in CI) |
 | `npm run new-agent -- <name>` | Scaffold an agent from `agents/_template` |
+| `npm run serve:http` / `serve:mcp` / `serve:discord` | Start a surface |
 
 ## How it fits together
 
@@ -50,10 +52,11 @@ src/           CORE — owned by harness-template. Don't edit in product repos.
   evals/       runner.ts
   lint/        harness-lint.ts
 shared/        PRODUCT — tools, sensors, policy, rules every agent uses
-agents/       PRODUCT — one folder per agent job
+agents/        PRODUCT — one folder per agent (one job each)
   _template/       copy this for a new agent
   example-stats/   working example: on-the-fly stats with grounded numbers
-docs/          framework, patterns, checklist, product setup, roadmap, sources
+surfaces/      ENTRY POINTS — core/run-manager.ts (shared), http/, mcp/, discord/
+docs/          playbook, framework, runtimes, surfaces, patterns, checklist, product setup, roadmap, sources
 ```
 
 ## Modules
@@ -67,15 +70,16 @@ docs/          framework, patterns, checklist, product setup, roadmap, sources
 | 2 Context | Context | Stable prompt + moving cache breakpoint, skills on demand, `onStart` facts, plan recitation, compaction |
 | | State | Run folder, offloaded outputs, `read_artifact`, resumable `state.json` |
 | 3 Quality | Verification | Computational + calibrated inferential sensors, `beforeFinish` hook |
-| | Observability | JSONL traces, cache hit rate, `analyze` |
+| | Observability | JSONL traces, cache hit rate, `analyze`, JSON logs, OpenTelemetry spans |
 | | Evals | Repeats, trajectory checks, ablation, totals, regressions, scheduled CI evals |
 | | Steering | `improve` proposals, harness lint, ratchet-and-prune |
 | 4 Scale | Patterns | Ralph loop, pipelines (blueprints), model routing, sub-agents |
 | | Runtimes | Native loop, Claude Agent SDK, OpenAI Agents SDK — compare them on the same evals |
+| | Surfaces | HTTP API (SSE, approvals, auth, limits), MCP server, Discord bot |
 
 **New here? Start with [docs/playbook.md](docs/playbook.md)** — step by step from a job to a working harness.
 
-Details: [docs/framework.md](docs/framework.md) (why) · [docs/runtimes.md](docs/runtimes.md) (engines) · [docs/patterns.md](docs/patterns.md) (ReAct, Ralph, feedforward/feedback, self-improvement) · [docs/roadmap.md](docs/roadmap.md) (coverage vs sources).
+Details: [docs/framework.md](docs/framework.md) (why) · [docs/runtimes.md](docs/runtimes.md) (engines) · [docs/surfaces.md](docs/surfaces.md) (entry points) · [docs/patterns.md](docs/patterns.md) (ReAct, Ralph, feedforward/feedback, self-improvement) · [docs/roadmap.md](docs/roadmap.md) (coverage vs sources).
 
 ## Start a product
 

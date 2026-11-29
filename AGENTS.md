@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Baseline for agent harnesses: one repo per product, one folder per agent (agent job).
+Baseline for agent harnesses: one repo per product, one folder per agent (one job each).
 TypeScript, Node 22, ESM.
 
 ## Commands
@@ -9,12 +9,14 @@ TypeScript, Node 22, ESM.
 - `npm run eval -- --agent <name> [--repeat N] [--without sensor:x]` — eval cases.
 - `npm run analyze` / `npm run improve -- --agent <name>` — error analysis, harness proposals.
 - `npm run new-agent -- <name>` — scaffold from `agents/_template`.
+- `npm run serve:http` / `serve:mcp` / `serve:discord` — start a surface.
 
 ## Map
 - `src/` — core harness, owned by harness-template. Interfaces: `src/core/types.ts`. Loop: `src/core/loop.ts`.
 - `shared/` — this product's tools, sensors, policy, and rules used by every agent.
 - `agents/<name>/` — one agent job: instructions, tools, sensors, skills, evals.
-- Docs: `docs/playbook.md` (start here), `docs/framework.md` (why), `docs/runtimes.md` (engines), `docs/patterns.md` (loop patterns), `docs/new-agent-checklist.md` (how), `docs/product-setup.md` (products).
+- `surfaces/` — entry points (HTTP API, MCP server, Discord bot) over `surfaces/core/run-manager.ts`. No harness logic in a surface.
+- Docs: `docs/playbook.md` (start here), `docs/framework.md` (why), `docs/runtimes.md` (engines), `docs/surfaces.md` (entry points), `docs/patterns.md` (loop patterns), `docs/new-agent-checklist.md` (how), `docs/product-setup.md` (products).
 
 ## Rules
 - In a product repo, do not edit `src/`. Change the core in harness-template, then merge.

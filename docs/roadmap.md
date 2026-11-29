@@ -19,7 +19,9 @@ Each finding from the sources (docs/sources.md) checked against this template.
 | ReAct | — | ✅ | `runAgent` |
 | Ralph loop | Addy, Trivedy, Anthropic | ✅ | `ralphLoop()` |
 | Pluggable runtimes (build on provider harnesses) | Fowler (outer harness), HumanLayer | ✅ | `src/runtimes/` — native, Claude Agent SDK, OpenAI Agents SDK |
-| Streaming tokens to a UI | general | 🟡 | `hooks.onEvent` streams events per step, not per token |
+| Streaming to a UI | general | 🟡 | Events per step over SSE (`surfaces/http`); not token by token |
+| Surfaces (API, MCP, chat) with approvals | Stripe (Slack-triggered), Horthy | ✅ | `surfaces/` |
+| Export to log/trace tools | LangChain (LangSmith), general | ✅ | `jsonLogExporter`, `otelExporter` |
 
 ## Tools and sandbox
 | Finding | Source | Status | Where |

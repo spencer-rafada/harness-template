@@ -57,10 +57,14 @@ export interface RunOptions {
   resume?: string;
   /** Sub-agent depth. Set by subagentTool. */
   depth?: number;
+  /** Pre-assign the run id (surfaces). */
+  runId?: string;
+  /** Live events for this run. */
+  onEvent?: (e: Record<string, unknown>) => void;
 }
 
 export async function runAgent(opts: RunOptions): Promise<RunResult> {
-  const s = setupRun({ agent: opts.agent, budgets: opts.budgets, runsDir: opts.runsDir, resume: opts.resume, echo: opts.echo });
+  const s = setupRun({ agent: opts.agent, budgets: opts.budgets, runsDir: opts.runsDir, resume: opts.resume, runId: opts.runId, echo: opts.echo, onEvent: opts.onEvent });
   const { budgets, store, tracer, registry, system, planHolder } = s;
 
   // ---- Restore or start ----

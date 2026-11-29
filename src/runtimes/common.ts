@@ -42,12 +42,21 @@ export function setupRun(opts: {
   budgets?: Partial<Budgets>;
   runsDir?: string;
   resume?: string;
+  /** Pre-assign the run id (surfaces use it to return the id before the run finishes). */
+  runId?: string;
   echo?: boolean;
+  /** Per-run event listener (live UIs, SSE, log exporters). Runs alongside agent.hooks.onEvent. */
+  onEvent?: (e: Record<string, unknown>) => void;
 }): RunSetup {
   const agent = opts.agent;
   const budgets: Budgets = { ...DEFAULT_BUDGETS, ...agent.budgets, ...opts.budgets };
-  const store = createRunStore(opts.runsDir, opts.resume);
-  const tracer = createTracer(store.runDir, { echo: opts.echo, onEvent: agent.hooks?.onEvent });
+  const store = createRunStore(opts.runsDir, opts.resume ?? opts.runId);
+  const listeners = [agent.hooks?.onEvent, opts.onEvent].filter((f): f is (e: Record<string, unknown>) => void => Boolean(f));
+  const tracer = createTracer(store.runDir, {
+    runId: store.runId,
+    echo: opts.echo,
+    onEvent: listeners.length ? (e) => listeners.forEach((l) => safe(() => l(e))) : undefined,
+  });
   const planning = agent.planning ?? "off";
   const planHolder: PlanHolder = {};
   const skills = loadSkills(agent.skillsDir);
@@ -243,6 +252,14 @@ export function finishRun(
 export function cost(u: Usage, pricing?: Pricing): number | undefined {
   if (!pricing) return undefined;
   return (u.inputTokens * pricing.inputPerMTok + u.outputTokens * pricing.outputPerMTok) / 1_000_000;
+}
+
+function safe(fn: () => void) {
+  try {
+    fn();
+  } catch {
+    // A broken listener must never break a run.
+  }
 }
 
 function hash(value: unknown): string {

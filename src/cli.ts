@@ -9,9 +9,7 @@
  *   npm run lint:harness
  */
 import { existsSync } from "node:fs";
-import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
-import type { AgentConfig } from "./core/types.js";
+import { loadAgent } from "./core/agents.js";
 import { runEvals } from "./evals/runner.js";
 import { analyze, loadTraces, printAnalysis } from "./observe/analyze.js";
 import { proposeImprovements } from "./observe/improve.js";
@@ -22,12 +20,6 @@ import { createRuntime } from "./runtimes/index.js";
 
 if (existsSync(".env")) process.loadEnvFile(".env");
 
-async function loadAgent(name: string): Promise<AgentConfig> {
-  const file = resolve("agents", name, "agent.ts");
-  if (!existsSync(file)) throw new Error(`No agent at agents/${name}/agent.ts`);
-  const mod = await import(pathToFileURL(file).href);
-  return (mod.agent ?? mod.default) as AgentConfig;
-}
 
 function parseArgs(argv: string[]) {
   const [command, ...rest] = argv;

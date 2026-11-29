@@ -16,6 +16,7 @@ const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 
 export const agent: AgentConfig = {
   name: "example-stats",
+  description: "Answers questions about esports match results (win rates, maps, rounds) with sample sizes.",
   instructions: readFileSync(here("./instructions.md"), "utf8"),
   tools,
   // Computational sensors only. Add llmJudge(...) where code can't judge.

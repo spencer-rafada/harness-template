@@ -1,0 +1,155 @@
+import { describe, expect, it } from "vitest";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { z } from "zod";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { MockProvider, askFor, defineTool, nativeRuntime, type AgentConfig } from "../src/index.js";
+import { jsonLogExporter } from "../src/observe/exporters.js";
+import { RunManager, capBudgets } from "../surfaces/core/run-manager.js";
+import { createHttpApp } from "../surfaces/http/app.js";
+import { createMcpServer } from "../surfaces/mcp/server.js";
+
+const tmp = () => mkdtempSync(join(tmpdir(), "harness-surf-"));
+
+const refund = defineTool({
+  name: "issue_refund",
+  description: "Issues a refund to the customer for an order.",
+  input: z.object({ orderId: z.string() }),
+  async run({ orderId }) {
+    return `refunded ${orderId}`;
+  },
+});
+
+const support: AgentConfig = {
+  name: "support",
+  description: "Handles customer refund requests.",
+  instructions: "Help with refunds.",
+  tools: [refund],
+  sensors: [],
+  policy: askFor([{ tool: "issue_refund", reason: "Moves money" }]),
+};
+
+function manager(script: ConstructorParameters<typeof MockProvider>[0], extra: Partial<ConstructorParameters<typeof RunManager>[0]> = {}) {
+  return new RunManager({
+    agents: { support },
+    runtimeFor: () => nativeRuntime(new MockProvider(script)),
+    runsDir: tmp(),
+    ...extra,
+  });
+}
+
+const refundScript = [{ toolCalls: [{ name: "issue_refund", input: { orderId: "A1" } }] }, { text: "Done." }];
+
+describe("RunManager", () => {
+  it("streams events and turns 'ask' policies into approvals a surface resolves", async () => {
+    const m = manager(refundScript);
+    const { runId, done } = await m.start({ agent: "support", task: "Refund order A1" });
+    const events: any[] = [];
+    m.subscribe(runId, (e) => {
+      events.push(e);
+      if (e.type === "approval_requested") m.resolveApproval(runId, String(e.approvalId), true, "ok");
+    });
+    const r = await done;
+    expect(r.toolRecords[0]!.output).toBe("refunded A1");
+    expect(events.map((e) => e.type)).toEqual(expect.arrayContaining(["run_start", "approval_requested", "approval_resolved", "tool_call", "run_end", "run_finished"]));
+    expect(m.get(runId)!.status).toBe("completed");
+  });
+
+  it("rejects approvals nobody answers before the timeout", async () => {
+    const m = manager(refundScript, { approvalTimeoutMs: 20 });
+    const { done } = await m.start({ agent: "support", task: "Refund order A1" });
+    expect((await done).toolRecords[0]!.output).toContain("did not approve");
+  });
+
+  it("caps budgets: requests can lower them, never raise them", () => {
+    expect(capBudgets({ maxSteps: 50, maxCostUsd: 0.1 }, { maxSteps: 10, maxCostUsd: 1 })).toEqual({ maxSteps: 10, maxCostUsd: 0.1 });
+    expect(capBudgets({}, { maxCostUsd: 1 })).toEqual({ maxCostUsd: 1 });
+  });
+
+  it("feeds every event to exporters", async () => {
+    const lines: string[] = [];
+    const m = manager([{ text: "hi" }], { onEvent: jsonLogExporter((l) => lines.push(l)) });
+    await (await m.start({ agent: "support", task: "hello" })).done;
+    expect(lines.some((l) => JSON.parse(l).type === "run_end")).toBe(true);
+    expect(JSON.parse(lines[0]!).runId).toBeTruthy();
+  });
+});
+
+describe("HTTP surface", () => {
+  const auth = { authorization: "Bearer secret-key", "content-type": "application/json" };
+
+  it("requires an API key", async () => {
+    const app = createHttpApp(manager([{ text: "hi" }]), { apiKeys: ["secret-key"] });
+    expect((await app.request("/v1/agents")).status).toBe(401);
+    const res = await app.request("/v1/agents", { headers: auth });
+    expect((await res.json()).agents[0].name).toBe("support");
+  });
+
+  it("runs synchronously with wait=true and validates input", async () => {
+    const app = createHttpApp(manager([{ text: "All good." }]), { apiKeys: ["secret-key"] });
+    const bad = await app.request("/v1/runs", { method: "POST", headers: auth, body: JSON.stringify({ agent: "support" }) });
+    expect(bad.status).toBe(400);
+    const res = await app.request("/v1/runs", { method: "POST", headers: auth, body: JSON.stringify({ agent: "support", task: "hi", wait: true }) });
+    const body = await res.json();
+    expect(res.status).toBe(200);
+    expect(body.result.answer).toBe("All good.");
+  });
+
+  it("runs in the background, streams events over SSE, and accepts approvals", async () => {
+    const m = manager(refundScript);
+    const app = createHttpApp(m, { apiKeys: ["secret-key"] });
+    const start = await app.request("/v1/runs", { method: "POST", headers: auth, body: JSON.stringify({ agent: "support", task: "Refund A1" }) });
+    expect(start.status).toBe(202);
+    const { runId } = await start.json();
+
+    const sse = await app.request(`/v1/runs/${runId}/events`, { headers: auth });
+    const reader = sse.body!.getReader();
+    const decoder = new TextDecoder();
+    let text = "";
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      text += decoder.decode(value);
+      const m2 = text.match(/event: approval_requested\ndata: (.+)\n/);
+      if (m2 && !text.includes("approval_resolved")) {
+        const { approvalId } = JSON.parse(m2[1]!);
+        const ok = await app.request(`/v1/runs/${runId}/approvals/${approvalId}`, { method: "POST", headers: auth, body: JSON.stringify({ approved: true }) });
+        expect(ok.status).toBe(200);
+      }
+    }
+    expect(text).toContain("event: run_finished");
+    const status = await (await app.request(`/v1/runs/${runId}`, { headers: auth })).json();
+    expect(status.status).toBe("completed");
+  });
+
+  it("limits concurrent runs per key and hides other callers' runs", async () => {
+    const slow = new RunManager({
+      agents: { support },
+      runsDir: tmp(),
+      runtimeFor: () => ({ id: "slow", run: () => new Promise(() => {}) }),
+    });
+    const app = createHttpApp(slow, { apiKeys: ["secret-key", "other-key"], maxConcurrentRunsPerKey: 1 });
+    const post = () => app.request("/v1/runs", { method: "POST", headers: auth, body: JSON.stringify({ agent: "support", task: "x" }) });
+    const first = await (await post()).json();
+    expect((await post()).status).toBe(429);
+    const other = await app.request(`/v1/runs/${first.runId}`, { headers: { authorization: "Bearer other-key" } });
+    expect(other.status).toBe(404);
+  });
+});
+
+describe("MCP surface", () => {
+  it("exposes each agent as a tool", async () => {
+    const server = createMcpServer(manager([{ text: "Refund policy: 30 days." }]));
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await server.connect(a);
+    const client = new Client({ name: "test", version: "1.0.0" });
+    await client.connect(b);
+    const { tools } = await client.listTools();
+    expect(tools.map((t) => t.name)).toEqual(["ask_support"]);
+    const res: any = await client.callTool({ name: "ask_support", arguments: { task: "What is the refund policy?" } });
+    expect(res.content[0].text).toBe("Refund policy: 30 days.");
+    await client.close();
+  });
+});

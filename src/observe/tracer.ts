@@ -28,13 +28,13 @@ export interface Tracer {
 
 export function createTracer(
   runDir: string,
-  opts: { echo?: boolean; onEvent?: (e: Record<string, unknown>) => void } = {},
+  opts: { runId?: string; echo?: boolean; onEvent?: (e: Record<string, unknown>) => void } = {},
 ): Tracer {
   const file = join(runDir, "trace.jsonl");
   return {
     file,
     emit(event) {
-      const line = { ts: new Date().toISOString(), ...event };
+      const line = { ts: new Date().toISOString(), runId: opts.runId, ...event };
       appendFileSync(file, JSON.stringify(line) + "\n");
       if (opts.echo) console.error(format(event));
       opts.onEvent?.(line);

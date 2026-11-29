@@ -21,6 +21,8 @@ const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 
 export const agent: AgentConfig = {
   name: "__AGENT_NAME__",
+  // One line: what this agent does. Shown in the API, MCP tools, and chat surfaces.
+  description: "TODO: what this agent does and when to use it.",
   instructions: `${sharedInstructions}\n\n${readFileSync(here("./instructions.md"), "utf8")}`,
   tools: [...sharedTools, ...tools],
   sensors: [...sharedSensors, ...sensors],

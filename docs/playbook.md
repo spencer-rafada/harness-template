@@ -86,8 +86,9 @@ npm run analyze -- --agent <job>
 
 ## Step 9 — Ship it
 
-- [ ] A surface (web, Slack, email, Discord) calls `runAgent`. No harness logic in the surface.
-- [ ] Risky actions use an `Approver` in that surface (a button, a modal).
+- [ ] Pick a surface: `npm run serve:http` (web app/API), `serve:mcp` (other agents), `serve:discord` (chat) — see `docs/surfaces.md`.
+- [ ] Risky actions use `askFor`; the surface shows Approve/Reject (API endpoint, Discord buttons).
+- [ ] Set API keys and per-run caps; turn on `HARNESS_LOG=json` or `HARNESS_OTEL=1`.
 - [ ] Turn on `.github/workflows/evals.yml` (set the model variables and API key secret).
 
 ## Step 10 — Keep steering

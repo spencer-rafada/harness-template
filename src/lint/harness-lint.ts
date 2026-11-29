@@ -25,6 +25,10 @@ export function lintAgent(agent: AgentConfig, opts: { isTemplate?: boolean } = {
   else if (lines > 40) add("warn", `instructions are ${lines} lines. Aim for under 40.`);
   if (!opts.isTemplate && /\bTODO\b/.test(agent.instructions)) add("error", "instructions still contain TODO.");
 
+  // Description: surfaces (API, MCP, chat) show it; MCP clients use it to decide when to call.
+  if (!agent.description || agent.description.trim().length < 20) add("warn", "add a one-line description (shown in surfaces and MCP).");
+  else if (!opts.isTemplate && /\bTODO\b/.test(agent.description)) add("error", "description still contains TODO.");
+
   // Tools: few, named clearly, described well.
   const names = new Set<string>();
   for (const tool of agent.tools) {

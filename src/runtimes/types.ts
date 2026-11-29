@@ -18,6 +18,10 @@ export interface RuntimeRunOptions {
   approver?: Approver;
   /** Continue an earlier run. Supported by the native runtime. */
   resume?: string;
+  /** Pre-assign the run id, so a surface can return it before the run ends. */
+  runId?: string;
+  /** Live events for this run (SSE, chat updates, log exporters). */
+  onEvent?: (e: Record<string, unknown>) => void;
   depth?: number;
 }
 

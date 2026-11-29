@@ -37,7 +37,7 @@ export function openaiAgentsRuntime(opts: OpenAIAgentsOptions = {}): AgentRuntim
       if (o.resume) throw new Error("resume is supported by the native runtime only");
       if (!o.task) throw new Error("A task is required");
       const task = o.task;
-      const s = setupRun({ agent: o.agent, budgets: o.budgets, runsDir: o.runsDir, echo: o.echo });
+      const s = setupRun({ agent: o.agent, budgets: o.budgets, runsDir: o.runsDir, runId: o.runId, echo: o.echo, onEvent: o.onEvent });
       const toolRecords: ToolRecord[] = [];
       const usage: Usage = { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 };
       let step = 0;
