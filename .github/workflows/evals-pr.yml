@@ -1,4 +1,6 @@
-# Smoke evals on every pull request that changes the harness or an agent.
+# Smoke evals on every pull request that can change agent behavior:
+# agents, shared tools, the core, surfaces (they shape the task text), and dependencies
+# (an SDK upgrade changes the inner harness of the claude-agent-sdk / openai-agents runtimes).
 # Runs only cases tagged "smoke" (fast, important ones) so it stays cheap. Fails the PR on any miss.
 name: evals-pr
 on:
@@ -7,6 +9,13 @@ on:
       - "agents/**"
       - "shared/**"
       - "src/**"
+      - "surfaces/**"
+      - "package.json"
+      - "package-lock.json"
+  # Lets another repo (e.g. your app or data pipeline) trigger smoke evals when a data contract changes:
+  #   gh api repos/<owner>/<harness-repo>/dispatches -f event_type=data-contract-changed
+  repository_dispatch:
+    types: [data-contract-changed]
 jobs:
   smoke:
     runs-on: ubuntu-latest
