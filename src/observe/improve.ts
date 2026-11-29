@@ -8,7 +8,7 @@
  */
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { join, resolve } from "node:path";
-import type { DomainConfig, ModelProvider } from "../core/types.js";
+import type { AgentConfig, ModelProvider } from "../core/types.js";
 import type { Analysis } from "./analyze.js";
 
 const SYSTEM = `You improve an agent harness. You get an error analysis, the current harness (instructions, tools, sensors),
@@ -23,7 +23,7 @@ Rules:
 
 export async function proposeImprovements(opts: {
   provider: ModelProvider;
-  domain: DomainConfig;
+  agent: AgentConfig;
   analysis: Analysis;
   runsDir?: string;
   maxRuns?: number;
@@ -35,9 +35,9 @@ export async function proposeImprovements(opts: {
     .join("\n\n");
 
   const harness = [
-    `Instructions:\n${opts.domain.instructions}`,
-    `Tools:\n${opts.domain.tools.map((t) => `- ${t.name}: ${t.description}`).join("\n")}`,
-    `Sensors:\n${opts.domain.sensors.map((s) => `- ${s.name} (${s.kind})`).join("\n")}`,
+    `Instructions:\n${opts.agent.instructions}`,
+    `Tools:\n${opts.agent.tools.map((t) => `- ${t.name}: ${t.description}`).join("\n")}`,
+    `Sensors:\n${opts.agent.sensors.map((s) => `- ${s.name} (${s.kind})`).join("\n")}`,
   ].join("\n\n");
 
   const res = await opts.provider.complete({
@@ -60,8 +60,8 @@ export async function proposeImprovements(opts: {
 
   const dir = join(runsDir, "improve");
   mkdirSync(dir, { recursive: true });
-  const file = join(dir, `${opts.domain.name}-${new Date().toISOString().replace(/[:.]/g, "-")}.md`);
-  writeFileSync(file, `# Harness improvement proposals: ${opts.domain.name}\n\nReview each proposal. Apply, then rerun evals.\n\n${text}\n`);
+  const file = join(dir, `${opts.agent.name}-${new Date().toISOString().replace(/[:.]/g, "-")}.md`);
+  writeFileSync(file, `# Harness improvement proposals: ${opts.agent.name}\n\nReview each proposal. Apply, then rerun evals.\n\n${text}\n`);
   return file;
 }
 

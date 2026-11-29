@@ -18,7 +18,7 @@ Where each technique from the sources lives in this template.
 ```ts
 // Ralph loop: keep going until the tests pass, max 5 fresh-context iterations.
 await ralphLoop({
-  provider, domain, task: "Make all tests in tests/api pass",
+  provider, agent, task: "Make all tests in tests/api pass",
   maxIterations: 5,
   isDone: async () => (await runTests()).ok,           // code decides, not the model
   handoff: () => readFileSync("progress.md", "utf8"),   // state lives in files
@@ -27,7 +27,7 @@ await ralphLoop({
 // Pipeline: code where the path is known, agent where judgment is needed.
 await pipeline({ provider, steps: [
   { kind: "code",  name: "lint",  run: () => runLinterAutofix() },
-  { kind: "agent", name: "fix",   domain: fixer, task: (s) => `Fix: ${s.lastProblem ?? "lint errors"}` },
+  { kind: "agent", name: "fix",   agent: fixer, task: (s) => `Fix: ${s.lastProblem ?? "lint errors"}` },
   { kind: "check", name: "tests", run: () => testsFailing(), retryFrom: "fix", maxRetries: 1 },
 ]});
 ```
@@ -36,7 +36,7 @@ await pipeline({ provider, steps: [
 
 | Technique | Here |
 |---|---|
-| Short hand-written instructions | `domains/*/instructions.md`, linted (`npm run lint:harness`) |
+| Short hand-written instructions | `agents/*/instructions.md`, linted (`npm run lint:harness`) |
 | Progressive disclosure | Skills (`load_skill`) |
 | Startup context | `hooks.onStart` |
 | Plan + acceptance criteria | `update_plan` tool |

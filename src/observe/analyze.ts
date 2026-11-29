@@ -13,7 +13,7 @@ interface Ev {
 
 export interface RunSummary {
   runId: string;
-  domain: string;
+  agent: string;
   task: string;
   status: string;
   steps: number;
@@ -36,7 +36,7 @@ export interface Analysis {
   failingRuns: RunSummary[];
 }
 
-export function loadTraces(runsDir = ".runs", opts: { domain?: string; last?: number } = {}): Array<{ runId: string; events: Ev[] }> {
+export function loadTraces(runsDir = ".runs", opts: { agent?: string; last?: number } = {}): Array<{ runId: string; events: Ev[] }> {
   const base = resolve(runsDir);
   if (!existsSync(base)) return [];
   const ids = readdirSync(base, { withFileTypes: true })
@@ -52,7 +52,7 @@ export function loadTraces(runsDir = ".runs", opts: { domain?: string; last?: nu
       .filter(Boolean)
       .map((l) => JSON.parse(l) as Ev);
     const start = events.find((e) => e.type === "run_start");
-    if (opts.domain && start?.domain !== opts.domain) continue;
+    if (opts.agent && start?.agent !== opts.agent) continue;
     if (start?.depth) continue; // sub-agent runs are analyzed through their parents
     runs.push({ runId: id, events });
   }
@@ -99,7 +99,7 @@ export function analyze(traces: Array<{ runId: string; events: Ev[] }>): Analysi
     if (status !== "completed") {
       const cause = causeOf(status, events);
       causes.set(cause, [...(causes.get(cause) ?? []), runId]);
-      failingRuns.push({ runId, domain: start?.domain ?? "?", task: start?.task ?? "", status, steps: end?.steps ?? 0, cause });
+      failingRuns.push({ runId, agent: start?.agent ?? "?", task: start?.task ?? "", status, steps: end?.steps ?? 0, cause });
     }
   }
 
@@ -150,7 +150,7 @@ function causeOf(status: string, events: Ev[]): string {
   return status;
 }
 
-export function printAnalysis(a: Analysis, domainSensors: string[] = []): void {
+export function printAnalysis(a: Analysis, agentSensors: string[] = []): void {
   const pct = (n: number) => `${(n * 100).toFixed(0)}%`;
   console.log(`Runs: ${a.runs}   ${Object.entries(a.byStatus).map(([k, v]) => `${k}=${v}`).join("  ")}`);
   console.log(`Avg steps ${a.avgSteps.toFixed(1)} · cache hit ${pct(a.cacheHitRate)} · loops ${a.loops} · budget warnings ${a.budgetWarnings} · compactions ${a.compactions} · denials ${a.policyDenials} · approvals ${a.approvals.approved}/${a.approvals.approved + a.approvals.rejected}`);
@@ -166,7 +166,7 @@ export function printAnalysis(a: Analysis, domainSensors: string[] = []): void {
     console.log(`  ${s.name.padEnd(24)} ${s.kind.padEnd(13)} fails ${s.fails}/${s.checks} (${pct(s.failRate)})${flag}`);
   }
   const seen = new Set(a.sensors.map((s) => s.name));
-  for (const name of domainSensors.filter((n) => !seen.has(n))) console.log(`  ${name.padEnd(24)} never ran`);
+  for (const name of agentSensors.filter((n) => !seen.has(n))) console.log(`  ${name.padEnd(24)} never ran`);
 
   console.log("\nTools:");
   for (const t of a.tools) {

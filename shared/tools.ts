@@ -1,9 +1,9 @@
 /**
- * Tools shared by every domain in this product.
+ * Tools shared by every agent in this product.
  * Typical: data access (read-only), a data-dictionary tool, search over product docs.
  *
  * Tips:
- * - Data access should be read-only by default. Give write tools only to domains that need them.
+ * - Data access should be read-only by default. Give write tools only to agents that need them.
  * - A "describe" tool (tables, columns, terms) makes on-the-fly queries much more reliable.
  */
 import { z } from "zod";
@@ -11,7 +11,7 @@ import { defineTool, type Tool } from "../src/index.js";
 
 export const describeProduct = defineTool({
   name: "describe_product_data",
-  description: "TODO: list the data this product exposes (tables, columns, domain terms). Call it before querying.",
+  description: "TODO: list the data this product exposes (tables, columns, agent terms). Call it before querying.",
   input: z.object({}),
   readOnly: true,
   async run() {

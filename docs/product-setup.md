@@ -5,8 +5,8 @@ harness-template              the base: core only, no product code
    │  "Use this template"
    ├─ prefire-harness         one product
    │    shared/               tools, sensors, policy, rules every Prefire agent uses
-   │    domains/scouting/     one agent job
-   │    domains/game-plan/    another agent job
+   │    agents/scouting/     one agent job
+   │    agents/game-plan/    another agent job
    └─ other-product-harness
 ```
 
@@ -14,7 +14,7 @@ harness-template              the base: core only, no product code
 |---|---|---|
 | `src/` | harness-template | in harness-template first, then merged into products |
 | `shared/` | the product | in the product repo |
-| `domains/` | the product | in the product repo |
+| `agents/` | the product | in the product repo |
 
 ## Start a product
 
@@ -27,8 +27,8 @@ harness-template              the base: core only, no product code
    ```
 3. In `shared/index.ts`, set `product.name`, the shared rules, and the policy.
 4. Put shared data access in `shared/tools.ts` (read-only by default).
-5. Create the first domain: `npm run new-domain -- <job>`.
-6. Delete `domains/example-stats` once you have your own domain working.
+5. Create the first agent: `npm run new-agent -- <job>`.
+6. Delete `agents/example-stats` once you have your own agent working.
 
 ## Get template updates
 
@@ -44,15 +44,15 @@ Merges stay clean if you follow one rule: **don't edit `src/` in a product repo.
 If the core needs a change, make it in `harness-template`, then merge it into each product.
 If a product truly needs different core behavior, add an option to the core instead of forking it.
 
-## When a domain is ready for users
+## When an agent is ready for users
 
-Surfaces (web app, Discord bot, API) import the domain and call `runAgent`:
+Surfaces (web app, Discord bot, API) import the agent and call `runAgent`:
 
 ```ts
 import { runAgent, providerFromEnv } from "./src/index.js";
-import { domain } from "./domains/scouting/domain.js";
+import { agent } from "./agents/scouting/agent.js";
 
-const result = await runAgent({ provider: providerFromEnv(), domain, task: userMessage });
+const result = await runAgent({ provider: providerFromEnv(), agent, task: userMessage });
 ```
 
 Keep harness logic out of the surface. The surface only passes the task in and shows the result.

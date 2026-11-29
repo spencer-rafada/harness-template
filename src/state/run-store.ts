@@ -16,7 +16,7 @@ import type { Message, Plan } from "../core/types.js";
 import { defineTool } from "../tools/registry.js";
 
 export interface RunState {
-  domain: string;
+  agent: string;
   task: string;
   messages: Message[];
   plan?: Plan;

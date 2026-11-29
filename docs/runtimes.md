@@ -6,7 +6,7 @@ whichever runtime you choose:
 
 | Stays the same | Changes with the runtime |
 |---|---|
-| Domains, `shared/`, tools, skills, instructions | Who runs the loop |
+| Agents, `shared/`, tools, skills, instructions | Who runs the loop |
 | Policy, approvals, timeouts, offloading, loop detection | Built-in tools (Claude Code's Read/Bash/WebSearch...) |
 | Sensors and the verify-and-retry loop | Context management (compaction, sub-agents) |
 | Traces, evals, `analyze`, `improve`, lint | Which models you can use |
@@ -20,8 +20,8 @@ whichever runtime you choose:
 | `openai-agents` | `HARNESS_RUNTIME=openai-agents` | OpenAI (others via the SDK's model adapters) | Teams already on the OpenAI stack |
 
 ```bash
-npm run agent -- --domain example-stats --runtime claude-agent-sdk "Who is stronger on Inferno?"
-npm run eval  -- --domain example-stats --runtime openai-agents --repeat 2
+npm run task -- --agent example-stats --runtime claude-agent-sdk "Who is stronger on Inferno?"
+npm run eval  -- --agent example-stats --runtime openai-agents --repeat 2
 ```
 
 In code:
@@ -31,12 +31,12 @@ import { nativeRuntime, providerFromEnv } from "./src/index.js";
 import { claudeAgentSdkRuntime } from "./src/runtimes/claude-agent-sdk.js";
 
 const runtime = claudeAgentSdkRuntime({ model: "claude-sonnet-5-5", builtinTools: ["Read", "Grep"] });
-const result = await runtime.run({ domain, task });
+const result = await runtime.run({ agent, task });
 ```
 
 ## How the SDK adapters add the outer harness
 
-- **Tools:** domain tools are exposed to the SDK (an in-process MCP server for Claude, function tools
+- **Tools:** agent tools are exposed to the SDK (an in-process MCP server for Claude, function tools
   for OpenAI). Each call goes through the same guards as the native loop.
 - **Built-in tools (Claude):** off by default. Turn on with `builtinTools` / `HARNESS_BUILTIN_TOOLS`.
   Your policy and approver still decide, through the SDK's `canUseTool`.
@@ -49,7 +49,7 @@ const result = await runtime.run({ domain, task });
 ## Limits of the SDK adapters
 
 - `--resume` works with the native runtime only.
-- On `claude-agent-sdk`, domain tools need a zod object input. For MCP tools, give the MCP server
+- On `claude-agent-sdk`, agent tools need a zod object input. For MCP tools, give the MCP server
   to the SDK directly.
 - Native-only features: model routing (`HARNESS_PLAN_MODEL`), compaction thresholds, budget
   warnings, `beforeModel` hooks. The SDKs manage those parts themselves.
@@ -59,8 +59,8 @@ const result = await runtime.run({ domain, task });
 Run the same cases on each runtime and compare pass rate, cost, and steps:
 
 ```bash
-npm run eval -- --domain my-job --runtime native --repeat 3
-npm run eval -- --domain my-job --runtime claude-agent-sdk --repeat 3
+npm run eval -- --agent my-job --runtime native --repeat 3
+npm run eval -- --agent my-job --runtime claude-agent-sdk --repeat 3
 ```
 
 The harness a model was trained with is not always the best one for your task — measure it.

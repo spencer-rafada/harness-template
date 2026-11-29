@@ -3,7 +3,7 @@
  * Load tools from an MCP server so the loop stays tool-agnostic.
  *
  * Warning: tool descriptions go straight into the prompt. Only connect MCP servers you trust,
- * and expose only the tools the domain needs (use `allow`).
+ * and expose only the tools the agent needs (use `allow`).
  */
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";

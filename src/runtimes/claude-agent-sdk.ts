@@ -2,7 +2,7 @@
  * Runtime: Claude Agent SDK (Claude Code's loop, tools, and context management as a library).
  *
  * The SDK runs the loop. This adapter adds the outer harness:
- * - Domain tools are exposed through an in-process MCP server, wrapped with the same guards
+ * - Agent tools are exposed through an in-process MCP server, wrapped with the same guards
  *   as the native loop (policy + approvals, timeouts, offloading, loop detection, afterTool hook).
  * - Built-in Claude Code tools (Read, Bash, WebSearch, ...) are OFF unless you list them in
  *   `builtinTools`; when on, your policy and approver still decide through canUseTool.
@@ -28,7 +28,7 @@ export interface ClaudeAgentSdkOptions {
   model?: string;
   /** Built-in Claude Code tools to enable, e.g. ["Read", "Grep", "WebSearch"]. Default: none. */
   builtinTools?: string[];
-  /** Use Claude Code's system prompt and append the domain prompt. Default: domain prompt only. */
+  /** Use Claude Code's system prompt and append the agent prompt. Default: agent prompt only. */
   useClaudeCodePrompt?: boolean;
   /** Working directory for built-in file tools. */
   cwd?: string;
@@ -45,7 +45,7 @@ export function claudeAgentSdkRuntime(opts: ClaudeAgentSdkOptions = {}): AgentRu
       if (o.resume) throw new Error("resume is supported by the native runtime only");
       if (!o.task) throw new Error("A task is required");
       const task = o.task;
-      const s = setupRun({ domain: o.domain, budgets: o.budgets, runsDir: o.runsDir, echo: o.echo });
+      const s = setupRun({ agent: o.agent, budgets: o.budgets, runsDir: o.runsDir, echo: o.echo });
       const toolRecords: ToolRecord[] = [];
       const usage: Usage = { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 };
       let step = 0;
@@ -78,7 +78,7 @@ export function claudeAgentSdkRuntime(opts: ClaudeAgentSdkOptions = {}): AgentRu
       o.signal?.addEventListener("abort", () => abort.abort(), { once: true });
       const timer = setTimeout(() => abort.abort(), s.budgets.maxWallClockMs);
 
-      s.tracer.emit({ type: "run_start", domain: o.domain.name, provider: `claude-agent-sdk:${model ?? "default"}`, task, depth: o.depth ?? 0 });
+      s.tracer.emit({ type: "run_start", agent: o.agent.name, provider: `claude-agent-sdk:${model ?? "default"}`, task, depth: o.depth ?? 0 });
 
       let status: RunStatus = "error";
       let answer = "";
@@ -103,9 +103,9 @@ export function claudeAgentSdkRuntime(opts: ClaudeAgentSdkOptions = {}): AgentRu
               abortController: abort,
               ...(opts.cwd ? { cwd: opts.cwd } : {}),
               ...(sessionId ? { resume: sessionId } : {}),
-              // Built-in tools go through the same policy and approver as domain tools.
+              // Built-in tools go through the same policy and approver as agent tools.
               canUseTool: async (toolName: string, input: Record<string, unknown>) => {
-                const decision = s.domain.policy ? await s.domain.policy.check(toolName, input) : { allow: true as const };
+                const decision = s.agent.policy ? await s.agent.policy.check(toolName, input) : { allow: true as const };
                 if (decision.allow === true) return { behavior: "allow" as const, updatedInput: input };
                 if (decision.allow === "ask" && o.approver) {
                   const v = await o.approver.approve({ runId: s.store.runId, toolName, input, reason: decision.reason });

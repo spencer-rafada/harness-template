@@ -4,8 +4,8 @@ name: evals
 on:
   workflow_dispatch:
     inputs:
-      domain:
-        description: Domain to evaluate
+      agent:
+        description: Agent to evaluate
         default: example-stats
       repeat:
         description: Trials per case
@@ -30,8 +30,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run eval -- --domain ${{ inputs.domain || 'example-stats' }} --repeat ${{ inputs.repeat || '2' }}
-      - run: npm run analyze -- --domain ${{ inputs.domain || 'example-stats' }}
+      - run: npm run eval -- --agent ${{ inputs.agent || 'example-stats' }} --repeat ${{ inputs.repeat || '2' }}
+      - run: npm run analyze -- --agent ${{ inputs.agent || 'example-stats' }}
         if: always()
       - uses: actions/upload-artifact@v4
         if: always()

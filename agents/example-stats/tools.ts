@@ -1,5 +1,5 @@
 /**
- * Tools for the example domain: answer questions about match results.
+ * Tools for the example agent: answer questions about match results.
  * Pattern to copy: a "describe" tool (what data exists) + a flexible "query" tool.
  * The model asks; code computes. Numbers come from code, never from the model.
  */

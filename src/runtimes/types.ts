@@ -4,11 +4,11 @@
  * evals) stay the same whichever runtime you pick — so you can compare runtimes on the
  * same eval cases and keep the one that scores best.
  */
-import type { Approver, Budgets, DomainConfig, RunResult } from "../core/types.js";
+import type { Approver, Budgets, AgentConfig, RunResult } from "../core/types.js";
 import type { Pricing } from "../providers/index.js";
 
 export interface RuntimeRunOptions {
-  domain: DomainConfig;
+  agent: AgentConfig;
   task?: string;
   budgets?: Partial<Budgets>;
   pricing?: Pricing;

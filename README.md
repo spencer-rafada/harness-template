@@ -6,7 +6,7 @@ A readable baseline for building **agent harnesses** in TypeScript — one harne
 
 - **Model-agnostic.** Anthropic, OpenAI, or any OpenAI-compatible API (OpenRouter, Ollama, vLLM). Add a provider in one file.
 - **Tool-agnostic.** Your own zod-validated tools, MCP servers, sub-agents, or sandboxed code execution.
-- **Pluggable runtimes.** Run the loop with the template's own engine (any model), the **Claude Agent SDK**, or the **OpenAI Agents SDK** — same domains, checks, and evals. See [docs/runtimes.md](docs/runtimes.md).
+- **Pluggable runtimes.** Run the loop with the template's own engine (any model), the **Claude Agent SDK**, or the **OpenAI Agents SDK** — same agents, checks, and evals. See [docs/runtimes.md](docs/runtimes.md).
 - **Guides, sensors, and a steering loop** built in — the framework from Fowler, Anthropic, OpenAI, LangChain, Stripe, Manus, and HumanLayer ([docs/sources.md](docs/sources.md)).
 
 ## Quick start
@@ -16,24 +16,24 @@ npm install
 cp .env.example .env        # set HARNESS_PROVIDER, HARNESS_MODEL and an API key
 npm run check               # typecheck + harness lint + tests (no API key needed)
 
-npm run agent   -- --domain example-stats "Who is stronger on Inferno, Falcons or Wolves?"
-npm run eval    -- --domain example-stats --repeat 2
-npm run analyze -- --domain example-stats
-npm run improve -- --domain example-stats
+npm run task   -- --agent example-stats "Who is stronger on Inferno, Falcons or Wolves?"
+npm run eval    -- --agent example-stats --repeat 2
+npm run analyze -- --agent example-stats
+npm run improve -- --agent example-stats
 ```
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `npm run agent -- --domain <d> "<task>"` | One run. Prints the answer, cost, cache hit rate, trace path |
-| `npm run agent -- --domain <d> --resume <runId>` | Continue a run that stopped (budget, error) |
-| `... --runtime native\|claude-agent-sdk\|openai-agents` | Pick the engine for `agent` and `eval` (or set `HARNESS_RUNTIME`) |
-| `npm run eval -- --domain <d> [--repeat N] [--filter tag] [--without sensor:x]` | Eval cases; flaky detection; ablation; regressions vs last run |
-| `npm run analyze -- [--domain <d>] [--last N]` | Failure causes, tool error rates, sensors that never fire |
-| `npm run improve -- --domain <d>` | A model proposes harness changes from traces; you review and apply |
+| `npm run task -- --agent <agent> "<task>"` | One run. Prints the answer, cost, cache hit rate, trace path |
+| `npm run task -- --agent <agent> --resume <runId>` | Continue a run that stopped (budget, error) |
+| `... --runtime native\|claude-agent-sdk\|openai-agents` | Pick the engine for `task` and `eval` (or set `HARNESS_RUNTIME`) |
+| `npm run eval -- --agent <agent> [--repeat N] [--filter tag] [--without sensor:x]` | Eval cases; flaky detection; ablation; regressions vs last run |
+| `npm run analyze -- [--agent <agent>] [--last N]` | Failure causes, tool error rates, sensors that never fire |
+| `npm run improve -- --agent <agent>` | A model proposes harness changes from traces; you review and apply |
 | `npm run lint:harness` | Lints instructions, tools, skills, sensors, evals (runs in CI) |
-| `npm run new-domain -- <name>` | Scaffold a domain from `domains/_template` |
+| `npm run new-agent -- <name>` | Scaffold an agent from `agents/_template` |
 
 ## How it fits together
 
@@ -49,9 +49,9 @@ src/           CORE — owned by harness-template. Don't edit in product repos.
   observe/     tracer.ts, analyze.ts, improve.ts
   evals/       runner.ts
   lint/        harness-lint.ts
-shared/        PRODUCT — tools, sensors, policy, rules every domain uses
-domains/       PRODUCT — one folder per agent job
-  _template/       copy this for a new domain
+shared/        PRODUCT — tools, sensors, policy, rules every agent uses
+agents/       PRODUCT — one folder per agent job
+  _template/       copy this for a new agent
   example-stats/   working example: on-the-fly stats with grounded numbers
 docs/          framework, patterns, checklist, product setup, roadmap, sources
 ```
@@ -81,13 +81,13 @@ Details: [docs/framework.md](docs/framework.md) (why) · [docs/runtimes.md](docs
 
 Click **Use this template** on GitHub to create `<product>-harness`, then follow [docs/product-setup.md](docs/product-setup.md) — including how to pull later template updates.
 
-## Create a domain
+## Create an agent
 
 ```bash
-npm run new-domain -- my-domain
+npm run new-agent -- my-agent
 ```
 
-Then follow [docs/new-domain-checklist.md](docs/new-domain-checklist.md). Short version: **write evals first**, then tools, then short instructions, then sensors.
+Then follow [docs/new-agent-checklist.md](docs/new-agent-checklist.md). Short version: **write evals first**, then tools, then short instructions, then sensors.
 
 ## Rules this template follows
 

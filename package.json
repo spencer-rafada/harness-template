@@ -8,12 +8,12 @@
     "node": ">=22"
   },
   "scripts": {
-    "agent": "tsx src/cli.ts run",
+    "task": "tsx src/cli.ts run",
     "eval": "tsx src/cli.ts eval",
     "analyze": "tsx src/cli.ts analyze",
     "improve": "tsx src/cli.ts improve",
     "lint:harness": "tsx src/cli.ts lint",
-    "new-domain": "tsx scripts/new-domain.ts",
+    "new-agent": "tsx scripts/new-agent.ts",
     "typecheck": "tsc",
     "test": "vitest run",
     "check": "npm run typecheck && npm run lint:harness && npm test"

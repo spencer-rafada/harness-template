@@ -1,7 +1,7 @@
 /**
  * Runtime: OpenAI Agents SDK.
  *
- * The SDK runs the loop. This adapter adds the outer harness: domain tools wrapped with the
+ * The SDK runs the loop. This adapter adds the outer harness: agent tools wrapped with the
  * same guards as the native loop, sensors on the final answer (failures continue the same
  * conversation with feedback), budgets, and tracing to .runs/<runId>/.
  *
@@ -37,7 +37,7 @@ export function openaiAgentsRuntime(opts: OpenAIAgentsOptions = {}): AgentRuntim
       if (o.resume) throw new Error("resume is supported by the native runtime only");
       if (!o.task) throw new Error("A task is required");
       const task = o.task;
-      const s = setupRun({ domain: o.domain, budgets: o.budgets, runsDir: o.runsDir, echo: o.echo });
+      const s = setupRun({ agent: o.agent, budgets: o.budgets, runsDir: o.runsDir, echo: o.echo });
       const toolRecords: ToolRecord[] = [];
       const usage: Usage = { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 };
       let step = 0;
@@ -63,12 +63,12 @@ export function openaiAgentsRuntime(opts: OpenAIAgentsOptions = {}): AgentRuntim
           },
         }),
       );
-      const agent = new Agent({ name: o.domain.name, instructions: s.system, tools, ...(model ? { model } : {}) });
+      const agent = new Agent({ name: o.agent.name, instructions: s.system, tools, ...(model ? { model } : {}) });
 
       const abort = new AbortController();
       o.signal?.addEventListener("abort", () => abort.abort(), { once: true });
       const timer = setTimeout(() => abort.abort(), s.budgets.maxWallClockMs);
-      s.tracer.emit({ type: "run_start", domain: o.domain.name, provider: `openai-agents:${typeof model === "string" ? model : "custom"}`, task, depth: o.depth ?? 0 });
+      s.tracer.emit({ type: "run_start", agent: o.agent.name, provider: `openai-agents:${typeof model === "string" ? model : "custom"}`, task, depth: o.depth ?? 0 });
 
       let status: RunStatus = "error";
       let answer = "";

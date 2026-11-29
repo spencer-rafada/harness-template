@@ -1,32 +1,32 @@
 /**
  * Usage:
- *   npm run agent    -- --domain example-stats "What is the Falcons' win rate?"
- *   npm run agent    -- --domain example-stats --resume <runId>
- *   npm run agent    -- --domain example-stats --runtime claude-agent-sdk "..."   (native | claude-agent-sdk | openai-agents)
- *   npm run eval     -- --domain example-stats [--filter basic] [--repeat 3] [--without sensor:grounded_numbers]
- *   npm run analyze  -- [--domain example-stats] [--last 50]
- *   npm run improve  -- --domain example-stats [--last 50]
+ *   npm run task    -- --agent example-stats "What is the Falcons' win rate?"
+ *   npm run task    -- --agent example-stats --resume <runId>
+ *   npm run task    -- --agent example-stats --runtime claude-agent-sdk "..."   (native | claude-agent-sdk | openai-agents)
+ *   npm run eval     -- --agent example-stats [--filter basic] [--repeat 3] [--without sensor:grounded_numbers]
+ *   npm run analyze  -- [--agent example-stats] [--last 50]
+ *   npm run improve  -- --agent example-stats [--last 50]
  *   npm run lint:harness
  */
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { DomainConfig } from "./core/types.js";
+import type { AgentConfig } from "./core/types.js";
 import { runEvals } from "./evals/runner.js";
 import { analyze, loadTraces, printAnalysis } from "./observe/analyze.js";
 import { proposeImprovements } from "./observe/improve.js";
-import { lintDomain, listDomains } from "./lint/harness-lint.js";
+import { lintAgent, listAgents } from "./lint/harness-lint.js";
 import { cliApprover } from "./verify/approvals.js";
 import { judgeFromEnv, planFromEnv, pricingFromEnv, providerFromEnv } from "./providers/index.js";
 import { createRuntime } from "./runtimes/index.js";
 
 if (existsSync(".env")) process.loadEnvFile(".env");
 
-async function loadDomain(name: string): Promise<DomainConfig> {
-  const file = resolve("domains", name, "domain.ts");
-  if (!existsSync(file)) throw new Error(`No domain at domains/${name}/domain.ts`);
+async function loadAgent(name: string): Promise<AgentConfig> {
+  const file = resolve("agents", name, "agent.ts");
+  if (!existsSync(file)) throw new Error(`No agent at agents/${name}/agent.ts`);
   const mod = await import(pathToFileURL(file).href);
-  return (mod.domain ?? mod.default) as DomainConfig;
+  return (mod.agent ?? mod.default) as AgentConfig;
 }
 
 function parseArgs(argv: string[]) {
@@ -53,8 +53,8 @@ async function main() {
 
   if (command === "lint") {
     let errors = 0;
-    for (const name of listDomains()) {
-      const issues = lintDomain(await loadDomain(name), { isTemplate: name === "_template" });
+    for (const name of listAgents()) {
+      const issues = lintAgent(await loadAgent(name), { isTemplate: name === "_template" });
       for (const i of issues) {
         if (i.level === "error") errors++;
         console.log(`${i.level === "error" ? "ERROR" : "warn "}  ${name}: ${i.message}`);
@@ -66,29 +66,29 @@ async function main() {
   }
 
   if (command === "analyze") {
-    const domainName = str(flags.domain);
-    const traces = loadTraces(".runs", { domain: domainName, last: Number(flags.last) || undefined });
-    const domain = domainName ? await loadDomain(domainName) : undefined;
-    printAnalysis(analyze(traces), domain?.sensors.map((s) => s.name));
+    const agentName = str(flags.agent);
+    const traces = loadTraces(".runs", { agent: agentName, last: Number(flags.last) || undefined });
+    const agent = agentName ? await loadAgent(agentName) : undefined;
+    printAnalysis(analyze(traces), agent?.sensors.map((s) => s.name));
     return;
   }
 
-  const domain = await loadDomain(str(flags.domain) ?? "example-stats");
+  const agent = await loadAgent(str(flags.agent) ?? "example-stats");
 
   if (command === "improve") {
-    const traces = loadTraces(".runs", { domain: domain.name, last: Number(flags.last) || undefined });
-    const file = await proposeImprovements({ provider: planFromEnv() ?? providerFromEnv(), domain, analysis: analyze(traces) });
-    console.log(`Proposals written to ${file}\nReview them, apply what makes sense, then rerun: npm run eval -- --domain ${domain.name}`);
+    const traces = loadTraces(".runs", { agent: agent.name, last: Number(flags.last) || undefined });
+    const file = await proposeImprovements({ provider: planFromEnv() ?? providerFromEnv(), agent, analysis: analyze(traces) });
+    console.log(`Proposals written to ${file}\nReview them, apply what makes sense, then rerun: npm run eval -- --agent ${agent.name}`);
     return;
   }
 
   if (command === "run") {
     const task = positional.join(" ");
     const resume = str(flags.resume);
-    if (!task && !resume) throw new Error('Give a task: npm run agent -- --domain example-stats "your question"');
+    if (!task && !resume) throw new Error('Give a task: npm run task -- --agent example-stats "your question"');
     const runtime = await createRuntime(str(flags.runtime) ?? (process.env.HARNESS_RUNTIME || "native"));
     const result = await runtime.run({
-      domain,
+      agent,
       task: task || undefined,
       resume,
       pricing: pricingFromEnv(),
@@ -99,7 +99,7 @@ async function main() {
     console.log(
       `status=${result.status} steps=${result.steps} in=${result.usage.inputTokens} out=${result.usage.outputTokens} cache=${(result.cacheHitRate * 100).toFixed(0)}%` +
         (result.costUsd !== undefined ? ` cost=$${result.costUsd.toFixed(4)}` : "") +
-        `\ntrace: ${result.traceFile}\nresume: npm run agent -- --domain ${domain.name} --resume ${result.runId}`,
+        `\ntrace: ${result.traceFile}\nresume: npm run task -- --agent ${agent.name} --resume ${result.runId}`,
     );
     if (result.reason) console.log(`reason: ${result.reason}`);
     process.exitCode = result.status === "completed" ? 0 : 1;
@@ -109,7 +109,7 @@ async function main() {
   if (command === "eval") {
     const runtime = await createRuntime(str(flags.runtime) ?? (process.env.HARNESS_RUNTIME || "native"));
     const report = await runEvals({
-      domain,
+      agent,
       runtime,
       judge: judgeFromEnv(),
       pricing: pricingFromEnv(),

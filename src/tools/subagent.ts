@@ -4,7 +4,7 @@
  * cited answer. Use them for research-heavy subtasks, not as personas ("frontend agent").
  */
 import { z } from "zod";
-import type { DomainConfig, ModelProvider, Tool } from "../core/types.js";
+import type { AgentConfig, ModelProvider, Tool } from "../core/types.js";
 import { runAgent } from "../core/loop.js";
 import type { AgentRuntime } from "../runtimes/types.js";
 import { defineTool } from "./registry.js";
@@ -12,7 +12,7 @@ import { defineTool } from "./registry.js";
 export function subagentTool(opts: {
   name: string;
   description: string;
-  domain: DomainConfig;
+  agent: AgentConfig;
   /** Defaults to the parent's provider. A cheaper model often works well here. */
   provider?: ModelProvider;
   /** Run the sub-agent on another runtime (e.g. Claude Agent SDK) instead of the native loop. */
@@ -33,8 +33,8 @@ export function subagentTool(opts: {
       const provider = opts.provider ?? ctx.provider;
       if (!opts.runtime && !provider) return { isError: true, output: "No provider available for the sub-agent." };
       const result = opts.runtime
-        ? await opts.runtime.run({ domain: opts.domain, task, runsDir: ctx.runsDir, depth, signal: ctx.signal })
-        : await runAgent({ provider: provider!, domain: opts.domain, task, runsDir: ctx.runsDir, depth, signal: ctx.signal });
+        ? await opts.runtime.run({ agent: opts.agent, task, runsDir: ctx.runsDir, depth, signal: ctx.signal })
+        : await runAgent({ provider: provider!, agent: opts.agent, task, runsDir: ctx.runsDir, depth, signal: ctx.signal });
       return {
         isError: result.status !== "completed",
         output: JSON.stringify({ status: result.status, answer: result.answer, subRunId: result.runId, reason: result.reason }),

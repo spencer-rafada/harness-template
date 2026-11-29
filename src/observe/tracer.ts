@@ -7,7 +7,7 @@ import { appendFileSync } from "node:fs";
 import { join } from "node:path";
 
 export type TraceEvent =
-  | { type: "run_start"; domain: string; provider: string; task: string; resumed?: boolean; depth?: number }
+  | { type: "run_start"; agent: string; provider: string; task: string; resumed?: boolean; depth?: number }
   | { type: "model_call"; step: number; provider: string; latencyMs: number; inputTokens: number; outputTokens: number; cachedInputTokens?: number; stopReason: string; text?: string }
   | { type: "tool_call"; step: number; name: string; input: unknown; isError: boolean; latencyMs: number; outputPreview: string; offloaded: boolean; timedOut?: boolean }
   | { type: "policy_denied"; step: number; name: string; reason: string }

@@ -1,4 +1,4 @@
-// Public API. Domains and surfaces import from here.
+// Public API. Agents and surfaces import from here.
 export * from "./core/types.js";
 export { runAgent, type RunOptions } from "./core/loop.js";
 export { createRuntime, runtimeFromEnv, nativeRuntime, type AgentRuntime, type RuntimeRunOptions, type HarnessToolBridge } from "./runtimes/index.js";
@@ -22,4 +22,4 @@ export { createProvider, providerFromEnv, judgeFromEnv, pricingFromEnv, MockProv
 export { runEvals, loadCases, ablate } from "./evals/runner.js";
 export { analyze, loadTraces, printAnalysis } from "./observe/analyze.js";
 export { proposeImprovements } from "./observe/improve.js";
-export { lintDomain, listDomains } from "./lint/harness-lint.js";
+export { lintAgent, listAgents } from "./lint/harness-lint.js";

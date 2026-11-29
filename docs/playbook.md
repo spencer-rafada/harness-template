@@ -22,11 +22,11 @@ The order matters: **do it by hand → write evals → build the harness → mea
 
 - New product: GitHub → `harness-template` → **Use this template** → `<product>-harness`,
   then follow `docs/product-setup.md` (set up `shared/`, add the `template` remote).
-- New job in an existing product: `npm run new-domain -- <job>`.
+- New job in an existing product: `npm run new-agent -- <job>`.
 
 ## Step 2 — Write evals first
 
-- [ ] 5–20 real tasks from Step 0 in `domains/<job>/evals/cases.json`.
+- [ ] 5–20 real tasks from Step 0 in `agents/<job>/evals/cases.json`.
 - [ ] Each case has checks on the **answer** (`contains`, `regex`, `judge`) and the **path**
       (`tool_called`, `tool_order`, `no_tool_errors`, `max_tool_calls`).
 - [ ] Include edge cases: missing data, an unclear request, something the agent must refuse.
@@ -47,7 +47,7 @@ For every step you did by hand:
 ## Step 4 — Build the tools
 
 - [ ] Start with 2–5 tools. Read-only first.
-- [ ] Shared by every job in the product → `shared/tools.ts`. Only this job → `domains/<job>/tools.ts`.
+- [ ] Shared by every job in the product → `shared/tools.ts`. Only this job → `agents/<job>/tools.ts`.
 - [ ] Clear names, descriptions with an example, errors that say how to fix the problem.
 - [ ] Analysis on the fly → `codeExecTool({ sandbox: new DockerSandbox({ dataDir }) })`.
 - [ ] Prefer a CLI or API the model already knows over a custom wrapper.
@@ -68,18 +68,18 @@ For every step you did by hand:
 
 ```bash
 npm run lint:harness
-npm run eval    -- --domain <job> --repeat 2
-npm run analyze -- --domain <job>
+npm run eval    -- --agent <job> --repeat 2
+npm run analyze -- --agent <job>
 ```
 
 - [ ] Read 5 traces end to end (`.runs/<runId>/trace.jsonl`).
 - [ ] Fix the **top** failure cause in the harness — a tool, a sensor, or one instruction line.
 - [ ] Rerun evals. Keep going until you reach your target pass rate.
-- [ ] Optional: `npm run improve -- --domain <job>` for proposals. You decide what to apply.
+- [ ] Optional: `npm run improve -- --agent <job>` for proposals. You decide what to apply.
 
 ## Step 8 — Prune and harden
 
-- [ ] Ablate: `npm run eval -- --domain <job> --without sensor:<name>` (also `skills`, `instructions`, `planning`).
+- [ ] Ablate: `npm run eval -- --agent <job> --without sensor:<name>` (also `skills`, `instructions`, `planning`).
       No drop in pass rate → delete the part.
 - [ ] Check flaky cases (`--repeat 3`), cost, and cache hit rate in the eval report.
 - [ ] Tighten budgets so failures surface fast.

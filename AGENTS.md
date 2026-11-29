@@ -1,25 +1,25 @@
 # AGENTS.md
 
-Baseline for agent harnesses: one repo per product, one folder per domain (agent job).
+Baseline for agent harnesses: one repo per product, one folder per agent (agent job).
 TypeScript, Node 22, ESM.
 
 ## Commands
 - `npm run check` — typecheck + harness lint + tests. Run before every commit.
-- `npm run agent -- --domain <name> "<task>"` — one run (`--resume <runId>` to continue).
-- `npm run eval -- --domain <name> [--repeat N] [--without sensor:x]` — eval cases.
-- `npm run analyze` / `npm run improve -- --domain <name>` — error analysis, harness proposals.
-- `npm run new-domain -- <name>` — scaffold from `domains/_template`.
+- `npm run task -- --agent <name> "<task>"` — one run (`--resume <runId>` to continue).
+- `npm run eval -- --agent <name> [--repeat N] [--without sensor:x]` — eval cases.
+- `npm run analyze` / `npm run improve -- --agent <name>` — error analysis, harness proposals.
+- `npm run new-agent -- <name>` — scaffold from `agents/_template`.
 
 ## Map
 - `src/` — core harness, owned by harness-template. Interfaces: `src/core/types.ts`. Loop: `src/core/loop.ts`.
-- `shared/` — this product's tools, sensors, policy, and rules used by every domain.
-- `domains/<name>/` — one agent job: instructions, tools, sensors, skills, evals.
-- Docs: `docs/playbook.md` (start here), `docs/framework.md` (why), `docs/runtimes.md` (engines), `docs/patterns.md` (loop patterns), `docs/new-domain-checklist.md` (how), `docs/product-setup.md` (products).
+- `shared/` — this product's tools, sensors, policy, and rules used by every agent.
+- `agents/<name>/` — one agent job: instructions, tools, sensors, skills, evals.
+- Docs: `docs/playbook.md` (start here), `docs/framework.md` (why), `docs/runtimes.md` (engines), `docs/patterns.md` (loop patterns), `docs/new-agent-checklist.md` (how), `docs/product-setup.md` (products).
 
 ## Rules
 - In a product repo, do not edit `src/`. Change the core in harness-template, then merge.
-- Code used by 2+ domains goes in `shared/`; otherwise keep it in the domain.
-- `src/` and `shared/` must not import from `domains/`.
+- Code used by 2+ agents goes in `shared/`; otherwise keep it in the agent.
+- `src/` and `shared/` must not import from `agents/`.
 - `src/` must not import a model or agent SDK outside `src/providers/` and `src/runtimes/<sdk>.ts`.
 - Runtimes share guards through `src/runtimes/common.ts`; don't copy guard logic into an adapter.
 - Imports use `.js` extensions (NodeNext).

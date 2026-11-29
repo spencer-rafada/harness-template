@@ -20,7 +20,7 @@
 import type {
   Approver,
   Budgets,
-  DomainConfig,
+  AgentConfig,
   HookContext,
   Message,
   ModelProvider,
@@ -37,7 +37,7 @@ import type { Pricing } from "../providers/index.js";
 
 export interface RunOptions {
   provider: ModelProvider;
-  domain: DomainConfig;
+  agent: AgentConfig;
   /** The task. Optional when resuming. */
   task?: string;
   budgets?: Partial<Budgets>;
@@ -60,7 +60,7 @@ export interface RunOptions {
 }
 
 export async function runAgent(opts: RunOptions): Promise<RunResult> {
-  const s = setupRun({ domain: opts.domain, budgets: opts.budgets, runsDir: opts.runsDir, resume: opts.resume, echo: opts.echo });
+  const s = setupRun({ agent: opts.agent, budgets: opts.budgets, runsDir: opts.runsDir, resume: opts.resume, echo: opts.echo });
   const { budgets, store, tracer, registry, system, planHolder } = s;
 
   // ---- Restore or start ----
@@ -95,9 +95,9 @@ export async function runAgent(opts: RunOptions): Promise<RunResult> {
   });
   const finish = (status: RunStatus, answer: string, reason?: string) =>
     finishRun(s, { status, answer, reason, steps: step, usage, toolRecords, pricing: opts.pricing });
-  const save = () => store.saveState({ domain: opts.domain.name, task, messages, plan: planHolder.plan, verifyRetries });
+  const save = () => store.saveState({ agent: opts.agent.name, task, messages, plan: planHolder.plan, verifyRetries });
 
-  tracer.emit({ type: "run_start", domain: opts.domain.name, provider: opts.provider.id, task, resumed: Boolean(saved), depth: opts.depth ?? 0 });
+  tracer.emit({ type: "run_start", agent: opts.agent.name, provider: opts.provider.id, task, resumed: Boolean(saved), depth: opts.depth ?? 0 });
 
   try {
     if (!saved) {
@@ -127,7 +127,7 @@ export async function runAgent(opts: RunOptions): Promise<RunResult> {
       }
 
       // ---- beforeModel hook ----
-      const note = await opts.domain.hooks?.beforeModel?.(hookCtx());
+      const note = await opts.agent.hooks?.beforeModel?.(hookCtx());
       if (note) {
         tracer.emit({ type: "hook_note", step, hook: "beforeModel", note });
         addNote(messages, note);

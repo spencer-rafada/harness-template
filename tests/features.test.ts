@@ -10,7 +10,7 @@ import {
   askFor,
   codeExecTool,
   defineTool,
-  lintDomain,
+  lintAgent,
   llmJudge,
   loadTraces,
   pipeline,
@@ -22,7 +22,7 @@ import {
   staticApprover,
   subagentTool,
   type CompletionRequest,
-  type DomainConfig,
+  type AgentConfig,
   type ModelProvider,
   type ToolResultPart,
 } from "../src/index.js";
@@ -60,9 +60,9 @@ const deploy = defineTool({
   },
 });
 
-const domain = (over: Partial<DomainConfig> = {}): DomainConfig => ({
+const agent = (over: Partial<AgentConfig> = {}): AgentConfig => ({
   name: "feat",
-  instructions: "Test domain.",
+  instructions: "Test agent.",
   tools: [echo],
   sensors: [],
   ...over,
@@ -84,7 +84,7 @@ describe("hooks", () => {
       provider,
       runsDir: tmp(),
       task: "x",
-      domain: domain({
+      agent: agent({
         hooks: {
           onStart: () => "Data refreshed 5 minutes ago.",
           afterTool: (_c, rec) => (rec.name === "echo" ? "[note] echo is fast" : undefined),
@@ -103,20 +103,20 @@ describe("hooks", () => {
 describe("budgets and loops", () => {
   it("warns before the step budget runs out", async () => {
     const provider = new MockProvider((_r, t) => (t < 3 ? { toolCalls: [{ name: "echo", input: { text: String(t) } }] } : { text: "done" }));
-    await runAgent({ provider, runsDir: tmp(), task: "x", domain: domain({ budgets: { maxSteps: 4, warnAtFraction: 0.75 } }) });
+    await runAgent({ provider, runsDir: tmp(), task: "x", agent: agent({ budgets: { maxSteps: 4, warnAtFraction: 0.75 } }) });
     expect(allText(provider.requests.at(-1)!)).toContain("Stop exploring");
   });
 
   it("times out slow tools with a teaching error", async () => {
     const provider = new MockProvider([{ toolCalls: [{ name: "slow_read", input: { id: 1 } }] }, { text: "done" }]);
-    const r = await runAgent({ provider, runsDir: tmp(), task: "x", domain: domain({ tools: [sleep(500)], budgets: { toolTimeoutMs: 50 } }) });
+    const r = await runAgent({ provider, runsDir: tmp(), task: "x", agent: agent({ tools: [sleep(500)], budgets: { toolTimeoutMs: 50 } }) });
     expect(r.toolRecords[0]!.isError).toBe(true);
     expect(r.toolRecords[0]!.output).toContain("timed out");
   });
 
   it("detects the same tool called too often with different inputs", async () => {
     const provider = new MockProvider((_r, t) => (t < 4 ? { toolCalls: [{ name: "echo", input: { text: `v${t}` } }] } : { text: "done" }));
-    await runAgent({ provider, runsDir: tmp(), task: "x", domain: domain({ budgets: { maxCallsPerTool: 4 } }) });
+    await runAgent({ provider, runsDir: tmp(), task: "x", agent: agent({ budgets: { maxCallsPerTool: 4 } }) });
     expect(lastResults(provider)[0]!.output).toContain("Step back");
   });
 
@@ -125,7 +125,7 @@ describe("budgets and loops", () => {
       { toolCalls: [1, 2, 3, 4].map((id) => ({ name: "slow_read", input: { id } })) },
       { text: "done" },
     ]);
-    const r = await runAgent({ provider, runsDir: tmp(), task: "x", domain: domain({ tools: [sleep(150)] }) });
+    const r = await runAgent({ provider, runsDir: tmp(), task: "x", agent: agent({ tools: [sleep(150)] }) });
     expect(r.durationMs).toBeLessThan(450);
   });
 });
@@ -134,7 +134,7 @@ describe("approvals", () => {
   const policy = askFor([{ tool: "deploy", pattern: /prod/, reason: "Deploying to production" }]);
   const run = (approver?: ReturnType<typeof staticApprover>) => {
     const provider = new MockProvider([{ toolCalls: [{ name: "deploy", input: { env: "prod" } }] }, { text: "done" }]);
-    return runAgent({ provider, runsDir: tmp(), task: "x", approver, domain: domain({ tools: [deploy], policy }) });
+    return runAgent({ provider, runsDir: tmp(), task: "x", approver, agent: agent({ tools: [deploy], policy }) });
   };
 
   it("runs the action when a human approves", async () => {
@@ -160,7 +160,7 @@ describe("planning (sprint contract)", () => {
       provider,
       runsDir: tmp(),
       task: "say hello",
-      domain: domain({ planning: "required", sensors: [llmJudge({ judge, rubric: "Follows the plan" })] }),
+      agent: agent({ planning: "required", sensors: [llmJudge({ judge, rubric: "Follows the plan" })] }),
     });
     expect(r.toolRecords[0]!.output).toContain("call update_plan");
     expect(r.plan?.acceptanceCriteria).toEqual(["Says hello"]);
@@ -182,7 +182,7 @@ describe("compaction, resume, routing", () => {
         return { content: [{ type: "text", text: JSON.stringify(req.messages).includes("SUMMARY") ? "compacted" : "not compacted" }], stopReason: "end", usage: { inputTokens: 10, outputTokens: 10 } };
       },
     };
-    const r = await runAgent({ provider, runsDir: tmp(), task: "x", domain: domain({ budgets: { compactAtInputTokens: 120_000, compactKeepRecent: 4, maxInputTokens: 10_000_000 } }) });
+    const r = await runAgent({ provider, runsDir: tmp(), task: "x", agent: agent({ budgets: { compactAtInputTokens: 120_000, compactKeepRecent: 4, maxInputTokens: 10_000_000 } }) });
     expect(r.answer).toBe("compacted");
     expect(readFileSync(r.traceFile, "utf8")).toContain('"type":"compacted"');
   });
@@ -193,11 +193,11 @@ describe("compaction, resume, routing", () => {
       provider: new MockProvider([{ toolCalls: [{ name: "echo", input: { text: "a" } }] }]),
       runsDir,
       task: "x",
-      domain: domain({ budgets: { maxSteps: 1 } }),
+      agent: agent({ budgets: { maxSteps: 1 } }),
     });
     expect(first.status).toBe("budget_exceeded");
     const second = new MockProvider([{ text: "finished" }]);
-    const r = await runAgent({ provider: second, runsDir, resume: first.runId, domain: domain() });
+    const r = await runAgent({ provider: second, runsDir, resume: first.runId, agent: agent() });
     expect(r.status).toBe("completed");
     expect(allText(second.requests[0]!)).toContain("resumed");
   });
@@ -210,7 +210,7 @@ describe("compaction, resume, routing", () => {
       routing: { plan },
       runsDir: tmp(),
       task: "x",
-      domain: domain({ sensors: [requirePattern("n", /n=\d/, "add n=")] }),
+      agent: agent({ sensors: [requirePattern("n", /n=\d/, "add n=")] }),
     });
     expect(plan.requests).toHaveLength(2);
     expect(act.requests).toHaveLength(1);
@@ -225,7 +225,7 @@ describe("patterns", () => {
     const r = await ralphLoop({
       provider,
       runsDir: tmp(),
-      domain: domain(),
+      agent: agent(),
       task: "build it",
       maxIterations: 5,
       isDone: (last) => last.answer === "progress 3",
@@ -245,7 +245,7 @@ describe("patterns", () => {
       initial: { value: 1 },
       steps: [
         { kind: "code", name: "lint", run: (s) => ({ linted: true, value: (s.value as number) + 1 }) },
-        { kind: "agent", name: "fix", domain: domain(), task: (s) => `fix ${s.lastProblem ?? "it"}` },
+        { kind: "agent", name: "fix", agent: agent(), task: (s) => `fix ${s.lastProblem ?? "it"}` },
         { kind: "check", name: "tests", run: (s) => (s.fix === "fix 2" ? undefined : "tests fail"), retryFrom: "fix", maxRetries: 2 },
       ],
     });
@@ -255,14 +255,14 @@ describe("patterns", () => {
   });
 
   it("sub-agents return a short answer and respect the depth limit", async () => {
-    const child = domain({ name: "child" });
-    const sub = subagentTool({ name: "research", description: "Researches a question.", domain: child });
+    const child = agent({ name: "child" });
+    const sub = subagentTool({ name: "research", description: "Researches a question.", agent: child });
     const provider = new MockProvider((req) =>
       req.tools.some((t) => t.name === "research") && !JSON.stringify(req.messages).includes("tool_result")
         ? { toolCalls: [{ name: "research", input: { task: "Find the answer to the question" } }] }
         : { text: "child answer" },
     );
-    const r = await runAgent({ provider, runsDir: tmp(), task: "x", domain: domain({ tools: [sub] }) });
+    const r = await runAgent({ provider, runsDir: tmp(), task: "x", agent: agent({ tools: [sub] }) });
     expect(JSON.parse(r.toolRecords[0]!.output).answer).toBe("child answer");
   });
 });
@@ -304,8 +304,8 @@ describe("evals, analysis, improvement, lint", () => {
       ]),
     );
     const provider = new MockProvider((_r, t) => (t % 3 < 2 ? { toolCalls: [{ name: "echo", input: { text: `x${t}` } }] } : { text: "done" }));
-    const d = domain({ evalsFile, sensors: [requirePattern("never", /zzz/, "x")] });
-    const report = await runEvals({ provider, domain: d, runsDir: dir, repeat: 2, without: ["sensor:never"], quiet: true });
+    const d = agent({ evalsFile, sensors: [requirePattern("never", /zzz/, "x")] });
+    const report = await runEvals({ provider, agent: d, runsDir: dir, repeat: 2, without: ["sensor:never"], quiet: true });
     expect(report.cases[0]!.trials).toHaveLength(2);
     expect(report.passRate).toBe(1);
     expect(report.ablation).toEqual(["sensor:never"]);
@@ -314,22 +314,22 @@ describe("evals, analysis, improvement, lint", () => {
 
   it("analyzes traces and writes improvement proposals", async () => {
     const runsDir = tmp();
-    const d = domain({ sensors: [requirePattern("n", /n=\d/, "add n=")], budgets: { maxVerifyRetries: 0 } });
-    await runAgent({ provider: new MockProvider([{ text: "no n" }]), runsDir, task: "a", domain: d });
-    await runAgent({ provider: new MockProvider([{ text: "n=3" }]), runsDir, task: "b", domain: d });
+    const d = agent({ sensors: [requirePattern("n", /n=\d/, "add n=")], budgets: { maxVerifyRetries: 0 } });
+    await runAgent({ provider: new MockProvider([{ text: "no n" }]), runsDir, task: "a", agent: d });
+    await runAgent({ provider: new MockProvider([{ text: "n=3" }]), runsDir, task: "b", agent: d });
     const a = analyze(loadTraces(runsDir));
     expect(a.runs).toBe(2);
     expect(a.failureCauses[0]!.cause).toContain("checks failed: n");
     expect(a.sensors[0]).toMatchObject({ name: "n", checks: 2, fails: 1 });
 
     const improver = new MockProvider([{ text: "## Proposal 1: Tell the agent to state n" }]);
-    const file = await proposeImprovements({ provider: improver, domain: d, analysis: a, runsDir });
+    const file = await proposeImprovements({ provider: improver, agent: d, analysis: a, runsDir });
     expect(readFileSync(file, "utf8")).toContain("Proposal 1");
   });
 
   it("lints the harness", () => {
-    const bad = domain({ instructions: "TODO\n".repeat(70), tools: [defineTool({ name: "BadName", description: "short", input: z.object({}), async run() { return ""; } })] });
-    const issues = lintDomain(bad);
+    const bad = agent({ instructions: "TODO\n".repeat(70), tools: [defineTool({ name: "BadName", description: "short", input: z.object({}), async run() { return ""; } })] });
+    const issues = lintAgent(bad);
     const text = issues.map((i) => `${i.level}:${i.message}`).join("\n");
     expect(text).toContain("error:instructions are 70 lines");
     expect(text).toContain("description too short");

@@ -52,7 +52,7 @@ flowchart TB
 | **Low action** | Keep it tiny: few tools, test the loop | Focus on context: reduce, offload, isolate |
 | **High action** | Focus on routing, bounded tools, guardrails, handoffs | Full toolkit: compaction, memory, sub-agents, hooks |
 
-Map your domain on both axes before adding components.
+Map your agent on both axes before adding components.
 
 ## Known limits
 

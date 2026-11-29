@@ -112,7 +112,7 @@ export interface SensorContext {
   task: string;
   answer: string;
   toolRecords: ToolRecord[];
-  /** The agent's plan and acceptance criteria, when the domain uses planning. */
+  /** The agent's plan and acceptance criteria, when the agent uses planning. */
   plan?: Plan;
 }
 
@@ -226,9 +226,9 @@ export const DEFAULT_BUDGETS: Budgets = {
   compactKeepRecent: 6,
 };
 
-// ---------- Domain (everything domain-specific plugs in here) ----------
+// ---------- Agent (everything domain-specific plugs in here) ----------
 
-export interface DomainConfig {
+export interface AgentConfig {
   name: string;
   /** Short, hand-written instructions. Every line should trace back to a real failure. */
   instructions: string;

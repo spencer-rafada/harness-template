@@ -29,7 +29,7 @@ Each finding from the sources (docs/sources.md) checked against this template.
 | Ask a human before risky actions | Horthy, Stripe | ✅ | `askFor`, `Approver`, `cliApprover` |
 | Code execution in a sandbox | Trivedy, Addy | ✅ | `codeExecTool`, `DockerSandbox` |
 | Sub-agents as context firewalls | HumanLayer, Trivedy | ✅ | `subagentTool` |
-| Named toolsets a domain opts into | Stripe | 🟡 | `shared/` vs domain tools |
+| Named toolsets an agent opts into | Stripe | 🟡 | `shared/` vs agent tools |
 
 ## Context and state
 | Finding | Source | Status | Where |

@@ -11,7 +11,7 @@ import {
   nativeRuntime,
   runEvals,
   staticApprover,
-  type DomainConfig,
+  type AgentConfig,
 } from "../src/index.js";
 import { claudeAgentSdkRuntime, type ClaudeQueryFn } from "../src/runtimes/claude-agent-sdk.js";
 import { openaiAgentsRuntime, type OpenAIRunFn } from "../src/runtimes/openai-agents.js";
@@ -37,7 +37,7 @@ const send = defineTool({
   },
 });
 
-const domain = (over: Partial<DomainConfig> = {}): DomainConfig => ({
+const agent = (over: Partial<AgentConfig> = {}): AgentConfig => ({
   name: "rt",
   instructions: "Answer with numbers from tools.",
   tools: [stats, send],
@@ -63,10 +63,10 @@ function fakeClaude(answers: string[]): { fn: ClaudeQueryFn; calls: any[] } {
 }
 
 describe("claude-agent-sdk runtime", () => {
-  it("exposes domain tools via MCP with harness guards, runs sensors, and resumes the session on failure", async () => {
+  it("exposes agent tools via MCP with harness guards, runs sensors, and resumes the session on failure", async () => {
     const { fn, calls } = fakeClaude(["About 70%.", "62.5% (n=8)."]);
     const rt = claudeAgentSdkRuntime({ model: "claude-test", queryFn: fn });
-    const r = await rt.run({ domain: domain(), task: "Falcons win rate?", runsDir: tmp(), approver: staticApprover(false) });
+    const r = await rt.run({ agent: agent(), task: "Falcons win rate?", runsDir: tmp(), approver: staticApprover(false) });
 
     const opts = calls[0].options;
     expect(opts.tools).toEqual([]); // built-in Claude Code tools off by default
@@ -86,14 +86,14 @@ describe("claude-agent-sdk runtime", () => {
     const fn: ClaudeQueryFn = async function* () {
       yield { type: "result", subtype: "error_max_turns", session_id: "s", total_cost_usd: 0, usage: {} };
     };
-    const r = await claudeAgentSdkRuntime({ queryFn: fn }).run({ domain: domain(), task: "x", runsDir: tmp() });
+    const r = await claudeAgentSdkRuntime({ queryFn: fn }).run({ agent: agent(), task: "x", runsDir: tmp() });
     expect(r.status).toBe("budget_exceeded");
   });
 
-  it("applies the domain policy to built-in tools through canUseTool", async () => {
+  it("applies the agent policy to built-in tools through canUseTool", async () => {
     const { fn, calls } = fakeClaude(["62.5 (n=8)"]);
     await claudeAgentSdkRuntime({ queryFn: fn, builtinTools: ["Bash"] }).run({
-      domain: domain({ policy: askFor([{ tool: "Bash", pattern: /rm/, reason: "Deletes files" }]) }),
+      agent: agent({ policy: askFor([{ tool: "Bash", pattern: /rm/, reason: "Deletes files" }]) }),
       task: "x",
       runsDir: tmp(),
     });
@@ -112,7 +112,7 @@ describe("openai-agents runtime", () => {
       const answer = inputs.length === 1 ? "Roughly 71%." : "62.5% (n=8).";
       return { finalOutput: answer, history: [{ role: "user", content: "q" }, { role: "assistant", content: answer }], rawResponses: [{ usage: { inputTokens: 80, outputTokens: 10, inputTokensDetails: [{ cached_tokens: 40 }] } }] };
     };
-    const r = await openaiAgentsRuntime({ model: "gpt-test", runFn }).run({ domain: domain(), task: "Falcons win rate?", runsDir: tmp() });
+    const r = await openaiAgentsRuntime({ model: "gpt-test", runFn }).run({ agent: agent(), task: "Falcons win rate?", runsDir: tmp() });
     expect(Array.isArray(inputs[1])).toBe(true);
     expect(JSON.stringify(inputs[1].at(-1))).toContain("not in any tool result");
     expect(r.status).toBe("completed");
@@ -126,13 +126,13 @@ describe("evals across runtimes", () => {
     const dir = tmp();
     const evalsFile = join(dir, "cases.json");
     writeFileSync(evalsFile, JSON.stringify([{ id: "wr", task: "Falcons win rate?", checks: [{ type: "contains", value: "62.5" }, { type: "tool_called", name: "get_stat" }] }]));
-    const d = domain({ evalsFile });
+    const d = agent({ evalsFile });
 
     const native = nativeRuntime(new MockProvider([{ toolCalls: [{ name: "get_stat", input: { team: "Falcons" } }] }, { text: "62.5% (n=8)" }]));
     const sdk = claudeAgentSdkRuntime({ queryFn: fakeClaude(["62.5% (n=8)"]).fn });
 
-    const a = await runEvals({ domain: d, runtime: native, runsDir: dir, quiet: true });
-    const b = await runEvals({ domain: d, runtime: sdk, runsDir: dir, quiet: true });
+    const a = await runEvals({ agent: d, runtime: native, runsDir: dir, quiet: true });
+    const b = await runEvals({ agent: d, runtime: sdk, runsDir: dir, quiet: true });
     expect(a.passRate).toBe(1);
     expect(b.passRate).toBe(1);
     expect(a.provider).toContain("native:");

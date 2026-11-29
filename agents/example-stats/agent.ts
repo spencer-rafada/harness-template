@@ -1,6 +1,6 @@
 /**
- * Example domain: a tiny "on-the-fly analysis" agent.
- * It shows every module wired up. Copy domains/_template to start your own.
+ * Example agent: a tiny "on-the-fly analysis" agent.
+ * It shows every module wired up. Copy agents/_template to start your own.
  */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -8,13 +8,13 @@ import {
   answerLength,
   groundedNumbers,
   requirePattern,
-  type DomainConfig,
+  type AgentConfig,
 } from "../../src/index.js";
 import { tools } from "./tools.js";
 
 const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 
-export const domain: DomainConfig = {
+export const agent: AgentConfig = {
   name: "example-stats",
   instructions: readFileSync(here("./instructions.md"), "utf8"),
   tools,
@@ -29,7 +29,7 @@ export const domain: DomainConfig = {
     ),
   ],
   skillsDir: here("./skills"),
-  // All tools are read-only, so no policy is needed. See domains/_template for one.
+  // All tools are read-only, so no policy is needed. See agents/_template for one.
   hooks: {
     // Startup context (LangChain's LocalContextMiddleware): facts the agent should not have to discover.
     onStart: () => "Dataset: 16 maps played by the Falcons and the Wolves. Rows are per map, from `team`'s view.",
@@ -38,4 +38,4 @@ export const domain: DomainConfig = {
   evalsFile: here("./evals/cases.json"),
 };
 
-export default domain;
+export default agent;

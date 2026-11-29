@@ -57,7 +57,7 @@ export function combine(...policies: Policy[]): Policy {
   };
 }
 
-/** Common destructive patterns. Extend per domain. */
+/** Common destructive patterns. Extend per agent. */
 export const DESTRUCTIVE = [
   { pattern: /\b(drop|truncate|delete\s+from|alter\s+table|update\s+\w+\s+set)\b/i, reason: "Destructive SQL is blocked" },
   { pattern: /rm\s+-rf|git\s+push\s+(-f|--force)|mkfs|shutdown/i, reason: "Destructive shell command is blocked" },

@@ -12,8 +12,8 @@ const CORE_RULES = `You are an agent running inside a harness.
 - When the task is done, reply with the final answer only (no tool calls).
 - Your final answer will be checked. If a check fails, you will get feedback; fix the issue and answer again.`;
 
-export function buildSystemPrompt(opts: { domainName: string; instructions: string; skills: Skill[] }): string {
-  const parts = [CORE_RULES, `# Domain: ${opts.domainName}\n\n${opts.instructions.trim()}`];
+export function buildSystemPrompt(opts: { agentName: string; instructions: string; skills: Skill[] }): string {
+  const parts = [CORE_RULES, `# Agent: ${opts.agentName}\n\n${opts.instructions.trim()}`];
   if (opts.skills.length) {
     const list = opts.skills.map((s) => `- ${s.name}: ${s.description}`).join("\n");
     parts.push(`# Skills\nLoad a skill with the load_skill tool when the task matches it.\n${list}`);

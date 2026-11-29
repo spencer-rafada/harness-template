@@ -9,7 +9,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { z } from "zod";
-import type { DomainConfig, ModelProvider, RunResult } from "../core/types.js";
+import type { AgentConfig, ModelProvider, RunResult } from "../core/types.js";
 import { runAgent, type RunOptions } from "../core/loop.js";
 import type { AgentRuntime } from "../runtimes/types.js";
 import { llmJudge } from "../verify/sensors.js";
@@ -62,7 +62,7 @@ export interface CaseReport {
 }
 
 export interface EvalReport {
-  domain: string;
+  agent: string;
   provider: string;
   createdAt: string;
   repeat: number;
@@ -93,8 +93,8 @@ export function loadCases(file: string): EvalCase[] {
  * Remove harness parts for an ablation run.
  * Spec examples: "sensor:grounded_numbers", "tool:query", "skills", "instructions", "planning".
  */
-export function ablate(domain: DomainConfig, without: string[]): DomainConfig {
-  let d: DomainConfig = { ...domain };
+export function ablate(agent: AgentConfig, without: string[]): AgentConfig {
+  let d: AgentConfig = { ...agent };
   for (const spec of without) {
     const [kind, name] = spec.split(":");
     if (kind === "sensor") d = { ...d, sensors: d.sensors.filter((s) => s.name !== name) };
@@ -110,7 +110,7 @@ export function ablate(domain: DomainConfig, without: string[]): DomainConfig {
 }
 
 export async function runEvals(opts: {
-  domain: DomainConfig;
+  agent: AgentConfig;
   /** Runs cases with the native loop. Give this OR runtime. */
   provider?: ModelProvider;
   /** Runs cases with any runtime (native, Claude Agent SDK, OpenAI Agents...). */
@@ -124,13 +124,13 @@ export async function runEvals(opts: {
   runOptions?: Partial<RunOptions>;
   quiet?: boolean;
 }): Promise<EvalReport> {
-  if (!opts.domain.evalsFile) throw new Error(`Domain "${opts.domain.name}" has no evalsFile`);
+  if (!opts.agent.evalsFile) throw new Error(`Agent "${opts.agent.name}" has no evalsFile`);
   if (!opts.provider && !opts.runtime) throw new Error("Give runEvals a provider or a runtime");
-  let cases = loadCases(opts.domain.evalsFile);
+  let cases = loadCases(opts.agent.evalsFile);
   if (opts.filter) cases = cases.filter((c) => c.id.includes(opts.filter!) || c.tags?.includes(opts.filter!));
   const repeat = Math.max(1, opts.repeat ?? 1);
   const ablation = opts.without ?? [];
-  const domain = ablate(opts.domain, ablation);
+  const agent = ablate(opts.agent, ablation);
   const log = (s: string) => !opts.quiet && console.log(s);
 
   const reports: CaseReport[] = [];
@@ -138,8 +138,8 @@ export async function runEvals(opts: {
     const trials: TrialReport[] = [];
     for (let t = 0; t < repeat; t++) {
       const result = opts.runtime
-        ? await opts.runtime.run({ domain, task: c.task, pricing: opts.pricing, runsDir: opts.runsDir, approver: opts.runOptions?.approver })
-        : await runAgent({ ...opts.runOptions, provider: opts.provider!, domain, task: c.task, pricing: opts.pricing, runsDir: opts.runsDir });
+        ? await opts.runtime.run({ agent, task: c.task, pricing: opts.pricing, runsDir: opts.runsDir, approver: opts.runOptions?.approver })
+        : await runAgent({ ...opts.runOptions, provider: opts.provider!, agent, task: c.task, pricing: opts.pricing, runsDir: opts.runsDir });
       const failedChecks: string[] = [];
       for (const check of c.checks) {
         if (!(await runCheck(check, result, c.task, opts.judge))) failedChecks.push(describe(check));
@@ -171,7 +171,7 @@ export async function runEvals(opts: {
   const inputTokens = sum((t) => t.inputTokens);
   const costs = all.map((t) => t.costUsd).filter((c): c is number => c !== undefined);
   const report: EvalReport = {
-    domain: opts.domain.name,
+    agent: opts.agent.name,
     provider: opts.runtime?.id ?? opts.provider!.id,
     createdAt: new Date().toISOString(),
     repeat,
@@ -191,7 +191,7 @@ export async function runEvals(opts: {
     cases: reports,
   };
 
-  const dir = resolve(opts.runsDir ?? ".runs", "evals", opts.domain.name);
+  const dir = resolve(opts.runsDir ?? ".runs", "evals", opts.agent.name);
   mkdirSync(dir, { recursive: true });
   const previous = latestReport(dir, ablation);
   writeFileSync(join(dir, `${report.createdAt.replace(/[:.]/g, "-")}.json`), JSON.stringify(report, null, 2));

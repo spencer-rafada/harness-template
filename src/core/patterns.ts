@@ -9,7 +9,7 @@
  * - Pipeline (Stripe blueprints): fixed code steps + agent steps in a set order.
  *   Use code where the path is known; use the agent only where judgment is needed.
  */
-import type { DomainConfig, ModelProvider, RunResult } from "./types.js";
+import type { AgentConfig, ModelProvider, RunResult } from "./types.js";
 import { runAgent, type RunOptions } from "./loop.js";
 import type { AgentRuntime } from "../runtimes/types.js";
 
@@ -64,7 +64,7 @@ export type PipelineStep =
   | {
       kind: "agent";
       name: string;
-      domain: DomainConfig;
+      agent: AgentConfig;
       task(state: PipelineState): string;
       /** Store the agent's answer under this key. Default: the step name. */
       output?: string;
@@ -105,8 +105,8 @@ export async function pipeline(opts: {
       Object.assign(state, (await step.run(state)) ?? {});
     } else if (step.kind === "agent") {
       const result = opts.runtime
-        ? await opts.runtime.run({ ...opts.runOptions, domain: step.domain, task: step.task(state) })
-        : await runAgent({ ...opts.runOptions, provider: opts.provider!, domain: step.domain, task: step.task(state) });
+        ? await opts.runtime.run({ ...opts.runOptions, agent: step.agent, task: step.task(state) })
+        : await runAgent({ ...opts.runOptions, provider: opts.provider!, agent: step.agent, task: step.task(state) });
       runs.push(result);
       state[step.output ?? step.name] = result.answer;
       if (result.status !== "completed") {

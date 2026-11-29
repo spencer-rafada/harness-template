@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import type {
   Approver,
   Budgets,
-  DomainConfig,
+  AgentConfig,
   HookContext,
   ModelProvider,
   RunResult,
@@ -26,7 +26,7 @@ import { createTracer, type Tracer } from "../observe/tracer.js";
 import type { Pricing } from "../providers/index.js";
 
 export interface RunSetup {
-  domain: DomainConfig;
+  agent: AgentConfig;
   budgets: Budgets;
   store: RunStore;
   tracer: Tracer;
@@ -38,33 +38,33 @@ export interface RunSetup {
 }
 
 export function setupRun(opts: {
-  domain: DomainConfig;
+  agent: AgentConfig;
   budgets?: Partial<Budgets>;
   runsDir?: string;
   resume?: string;
   echo?: boolean;
 }): RunSetup {
-  const domain = opts.domain;
-  const budgets: Budgets = { ...DEFAULT_BUDGETS, ...domain.budgets, ...opts.budgets };
+  const agent = opts.agent;
+  const budgets: Budgets = { ...DEFAULT_BUDGETS, ...agent.budgets, ...opts.budgets };
   const store = createRunStore(opts.runsDir, opts.resume);
-  const tracer = createTracer(store.runDir, { echo: opts.echo, onEvent: domain.hooks?.onEvent });
-  const planning = domain.planning ?? "off";
+  const tracer = createTracer(store.runDir, { echo: opts.echo, onEvent: agent.hooks?.onEvent });
+  const planning = agent.planning ?? "off";
   const planHolder: PlanHolder = {};
-  const skills = loadSkills(domain.skillsDir);
+  const skills = loadSkills(agent.skillsDir);
   const registry = new ToolRegistry([
-    ...domain.tools,
+    ...agent.tools,
     readArtifactTool(store),
     ...(skills.length ? [loadSkillTool(skills)] : []),
     ...(planning !== "off" ? [updatePlanTool(planHolder, store.runDir)] : []),
   ]);
-  const system = buildSystemPrompt({ domainName: domain.name, instructions: domain.instructions, skills });
-  return { domain, budgets, store, tracer, planning, planHolder, registry, system, started: Date.now() };
+  const system = buildSystemPrompt({ agentName: agent.name, instructions: agent.instructions, skills });
+  return { agent, budgets, store, tracer, planning, planHolder, registry, system, started: Date.now() };
 }
 
 /** Text added to the first message: onStart facts and the plan-first rule. */
 export async function startNotes(s: RunSetup, ctx: HookContext): Promise<string[]> {
   const notes: string[] = [];
-  const facts = await s.domain.hooks?.onStart?.(ctx);
+  const facts = await s.agent.hooks?.onStart?.(ctx);
   if (facts) notes.push(`[Context]\n${facts}`);
   if (s.planning === "required") notes.push(`[Harness] ${PLAN_REQUIRED_NOTE}`);
   return notes;
@@ -105,8 +105,8 @@ export function createToolExecutor(d: ToolExecutorDeps) {
     }
 
     // ---- Sandbox / permissions / approvals ----
-    if (tool && !tool.readOnly && s.domain.policy) {
-      const decision = await s.domain.policy.check(call.name, call.input);
+    if (tool && !tool.readOnly && s.agent.policy) {
+      const decision = await s.agent.policy.check(call.name, call.input);
       if (decision.allow === false) {
         s.tracer.emit({ type: "policy_denied", step, name: call.name, reason: decision.reason });
         return deny(`Not allowed: ${decision.reason}. Choose a different action.`);
@@ -162,7 +162,7 @@ export function createToolExecutor(d: ToolExecutorDeps) {
       timedOut: result.timedOut,
     });
 
-    const after = await s.domain.hooks?.afterTool?.(d.hookCtx(), record);
+    const after = await s.agent.hooks?.afterTool?.(d.hookCtx(), record);
     if (after) {
       s.tracer.emit({ type: "hook_note", step, hook: "afterTool", note: after });
       output += `\n\n${after}`;
@@ -177,7 +177,7 @@ export async function checkAnswer(
   opts: { task: string; answer: string; toolRecords: ToolRecord[]; step: number; hookCtx: HookContext },
 ): Promise<string[]> {
   const failures: string[] = [];
-  const hookFeedback = await s.domain.hooks?.beforeFinish?.(opts.hookCtx, opts.answer);
+  const hookFeedback = await s.agent.hooks?.beforeFinish?.(opts.hookCtx, opts.answer);
   if (hookFeedback) {
     s.tracer.emit({ type: "hook_note", step: opts.step, hook: "beforeFinish", note: hookFeedback });
     failures.push(`- beforeFinish: ${hookFeedback}`);
@@ -185,7 +185,7 @@ export async function checkAnswer(
   if (s.planning === "required" && !s.planHolder.plan) {
     failures.push("- plan: You never wrote a plan. Call update_plan with steps and acceptance criteria, then answer.");
   }
-  for (const sensor of s.domain.sensors) {
+  for (const sensor of s.agent.sensors) {
     const r = await sensor.check({ task: opts.task, answer: opts.answer, toolRecords: opts.toolRecords, plan: s.planHolder.plan });
     s.tracer.emit({ type: "sensor", step: opts.step, name: sensor.name, kind: sensor.kind, pass: r.pass, feedback: r.feedback });
     if (!r.pass) failures.push(`- ${sensor.name}: ${r.feedback ?? "failed"}`);
