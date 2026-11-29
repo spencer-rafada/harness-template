@@ -1,0 +1,44 @@
+import type { ModelProvider } from "../core/types.js";
+import { AnthropicProvider } from "./anthropic.js";
+import { OpenAIProvider } from "./openai.js";
+
+export { AnthropicProvider } from "./anthropic.js";
+export { OpenAIProvider } from "./openai.js";
+export { MockProvider } from "./mock.js";
+
+/** Add a provider here to make it available everywhere (CLI, evals, judges). */
+export function createProvider(kind: string, model: string): ModelProvider {
+  switch (kind) {
+    case "anthropic":
+      return new AnthropicProvider(model);
+    case "openai":
+      return new OpenAIProvider(model);
+    default:
+      throw new Error(`Unknown provider "${kind}". Use "anthropic" or "openai", or add one in src/providers/index.ts.`);
+  }
+}
+
+export function providerFromEnv(prefix = "HARNESS"): ModelProvider {
+  const kind = process.env[`${prefix}_PROVIDER`] || "anthropic";
+  const model = process.env[`${prefix}_MODEL`];
+  if (!model) throw new Error(`Set ${prefix}_MODEL in .env`);
+  return createProvider(kind, model);
+}
+
+/** Judge model for inferential sensors. Falls back to the main model if not set. */
+export function judgeFromEnv(): ModelProvider {
+  if (process.env.HARNESS_JUDGE_MODEL) return providerFromEnv("HARNESS_JUDGE");
+  return providerFromEnv("HARNESS");
+}
+
+export interface Pricing {
+  inputPerMTok: number;
+  outputPerMTok: number;
+}
+
+export function pricingFromEnv(): Pricing | undefined {
+  const i = Number(process.env.HARNESS_PRICE_INPUT_PER_MTOK);
+  const o = Number(process.env.HARNESS_PRICE_OUTPUT_PER_MTOK);
+  if (!i || !o) return undefined;
+  return { inputPerMTok: i, outputPerMTok: o };
+}

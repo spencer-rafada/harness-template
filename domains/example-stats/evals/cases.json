@@ -1,0 +1,49 @@
+[
+  {
+    "id": "falcons-overall-win-rate",
+    "task": "What is the Falcons' overall win rate?",
+    "checks": [
+      { "type": "status", "value": "completed" },
+      { "type": "tool_called", "name": "query" },
+      { "type": "contains", "value": "62.5" }
+    ],
+    "tags": ["basic"]
+  },
+  {
+    "id": "wolves-best-map",
+    "task": "Which map is the Wolves' best map by win rate? Only count maps with at least 2 matches, and prefer the larger sample on ties.",
+    "checks": [
+      { "type": "status", "value": "completed" },
+      { "type": "contains", "value": "Inferno" }
+    ],
+    "tags": ["grouping"]
+  },
+  {
+    "id": "wolves-avg-rounds",
+    "task": "On average, how many rounds do the Wolves win per map?",
+    "checks": [
+      { "type": "status", "value": "completed" },
+      { "type": "regex", "pattern": "11\\.6" }
+    ],
+    "tags": ["basic"]
+  },
+  {
+    "id": "no-data-dust2",
+    "task": "What is the Falcons' win rate on Dust2?",
+    "checks": [
+      { "type": "status", "value": "completed" },
+      { "type": "regex", "pattern": "no (data|matches|games)|0 matches|n\\s*=\\s*0" }
+    ],
+    "tags": ["edge-case"]
+  },
+  {
+    "id": "compare-teams-skill",
+    "task": "Compare the Falcons and the Wolves map by map. Who is stronger on Inferno?",
+    "checks": [
+      { "type": "status", "value": "completed" },
+      { "type": "tool_called", "name": "load_skill" },
+      { "type": "contains", "value": "Wolves" }
+    ],
+    "tags": ["skill"]
+  }
+]

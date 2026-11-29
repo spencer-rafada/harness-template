@@ -1,0 +1,30 @@
+{
+  "name": "harness-template",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Model-agnostic, tool-agnostic baseline for building domain-specific agent harnesses.",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "agent": "tsx src/cli.ts run",
+    "eval": "tsx src/cli.ts eval",
+    "new-domain": "tsx scripts/new-domain.ts",
+    "typecheck": "tsc",
+    "test": "vitest run",
+    "check": "npm run typecheck && npm test"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "openai": "^7.65.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
