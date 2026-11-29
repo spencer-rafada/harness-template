@@ -14,7 +14,7 @@ TypeScript, Node 22, ESM.
 - `src/` — core harness, owned by harness-template. Interfaces: `src/core/types.ts`. Loop: `src/core/loop.ts`.
 - `shared/` — this product's tools, sensors, policy, and rules used by every domain.
 - `domains/<name>/` — one agent job: instructions, tools, sensors, skills, evals.
-- Docs: `docs/framework.md` (why), `docs/patterns.md` (loop patterns), `docs/new-domain-checklist.md` (how), `docs/product-setup.md` (products).
+- Docs: `docs/playbook.md` (start here), `docs/framework.md` (why), `docs/patterns.md` (loop patterns), `docs/new-domain-checklist.md` (how), `docs/product-setup.md` (products).
 
 ## Rules
 - In a product repo, do not edit `src/`. Change the core in harness-template, then merge.

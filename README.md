@@ -70,6 +70,8 @@ docs/          framework, patterns, checklist, product setup, roadmap, sources
 | | Steering | `improve` proposals, harness lint, ratchet-and-prune |
 | 4 Scale | Patterns | Ralph loop, pipelines (blueprints), model routing, sub-agents |
 
+**New here? Start with [docs/playbook.md](docs/playbook.md)** — step by step from a job to a working harness.
+
 Details: [docs/framework.md](docs/framework.md) (why) · [docs/patterns.md](docs/patterns.md) (ReAct, Ralph, feedforward/feedback, self-improvement) · [docs/roadmap.md](docs/roadmap.md) (coverage vs sources).
 
 ## Start a product
