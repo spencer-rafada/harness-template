@@ -31,6 +31,9 @@ npm run improve -- --agent example-stats
 | `npm run task -- --agent <agent> --resume <runId>` | Continue a run that stopped (budget, error) |
 | `... --runtime native\|claude-agent-sdk\|openai-agents` | Pick the engine for `task` and `eval` (or set `HARNESS_RUNTIME`) |
 | `npm run eval -- --agent <agent> [--repeat N] [--filter tag] [--without sensor:x]` | Eval cases; flaky detection; ablation; regressions vs last run |
+| `npm run eval -- --agent all --filter smoke --fail-under 1` | All agents, smoke cases only, fail on any miss (CI) |
+| `npm run eval -- --agent <agent> --model <id>` | Try a new model without editing `.env` |
+| `npm run compare -- --agent <agent>` | Latest report per model/runtime side by side |
 | `npm run analyze -- [--agent <agent>] [--last N]` | Failure causes, tool error rates, sensors that never fire |
 | `npm run improve -- --agent <agent>` | A model proposes harness changes from traces; you review and apply |
 | `npm run lint:harness` | Lints instructions, tools, skills, sensors, evals (runs in CI) |
@@ -79,7 +82,7 @@ docs/          playbook, framework, runtimes, surfaces, patterns, checklist, pro
 
 **New here? Start with [docs/playbook.md](docs/playbook.md)** — step by step from a job to a working harness.
 
-Details: [docs/framework.md](docs/framework.md) (why) · [docs/runtimes.md](docs/runtimes.md) (engines) · [docs/surfaces.md](docs/surfaces.md) (entry points) · [docs/patterns.md](docs/patterns.md) (ReAct, Ralph, feedforward/feedback, self-improvement) · [docs/roadmap.md](docs/roadmap.md) (coverage vs sources).
+Details: [docs/framework.md](docs/framework.md) (why) · [docs/runtimes.md](docs/runtimes.md) (engines) · [docs/surfaces.md](docs/surfaces.md) (entry points) · [docs/cadence.md](docs/cadence.md) (when to run evals and improve) · [docs/patterns.md](docs/patterns.md) (ReAct, Ralph, feedforward/feedback, self-improvement) · [docs/roadmap.md](docs/roadmap.md) (coverage vs sources).
 
 ## Start a product
 

@@ -6,10 +6,14 @@
  *   npm run eval     -- --agent example-stats [--filter basic] [--repeat 3] [--without sensor:grounded_numbers]
  *   npm run analyze  -- [--agent example-stats] [--last 50]
  *   npm run improve  -- --agent example-stats [--last 50]
+ *   npm run eval     -- --agent all --filter smoke --fail-under 1      (CI gate)
+ *   npm run eval     -- --agent example-stats --model <new-model-id>  (try a new model)
+ *   npm run compare  -- --agent example-stats                         (latest report per model/runtime)
  *   npm run lint:harness
  */
 import { existsSync } from "node:fs";
-import { loadAgent } from "./core/agents.js";
+import { loadAgent, loadAllAgents } from "./core/agents.js";
+import { compareReports, printComparison } from "./evals/compare.js";
 import { runEvals } from "./evals/runner.js";
 import { analyze, loadTraces, printAnalysis } from "./observe/analyze.js";
 import { proposeImprovements } from "./observe/improve.js";
@@ -65,14 +69,57 @@ async function main() {
     return;
   }
 
-  const agent = await loadAgent(str(flags.agent) ?? "example-stats");
+  // --model overrides HARNESS_MODEL for this command (try a new model without editing .env).
+  if (str(flags.model)) process.env.HARNESS_MODEL = str(flags.model);
 
-  if (command === "improve") {
-    const traces = loadTraces(".runs", { agent: agent.name, last: Number(flags.last) || undefined });
-    const file = await proposeImprovements({ provider: planFromEnv() ?? providerFromEnv(), agent, analysis: analyze(traces) });
-    console.log(`Proposals written to ${file}\nReview them, apply what makes sense, then rerun: npm run eval -- --agent ${agent.name}`);
+  if (command === "compare") {
+    const name = str(flags.agent) ?? "example-stats";
+    printComparison(name, compareReports(name));
     return;
   }
+
+  if (command === "eval") {
+    const runtime = await createRuntime(str(flags.runtime) ?? (process.env.HARNESS_RUNTIME || "native"));
+    const which = str(flags.agent) ?? "example-stats";
+    const agents = which === "all" ? Object.values(await loadAllAgents()) : [await loadAgent(which)];
+    const failUnder = flags["fail-under"] !== undefined ? Number(flags["fail-under"]) : 1;
+    let failed = false;
+    for (const agent of agents) {
+      if (agents.length > 1) console.log(`
+=== ${agent.name} ===`);
+      const report = await runEvals({
+        agent,
+        runtime,
+        judge: judgeFromEnv(),
+        pricing: pricingFromEnv(),
+        filter: str(flags.filter),
+        repeat: Number(flags.repeat) || 1,
+        without: (flags.without as string[]) ?? [],
+      });
+      if (report.cases.length && report.passRate < failUnder) failed = true;
+    }
+    process.exitCode = failed ? 1 : 0;
+    return;
+  }
+
+  if (command === "improve") {
+    const which = str(flags.agent) ?? "example-stats";
+    const agents = which === "all" ? Object.values(await loadAllAgents()) : [await loadAgent(which)];
+    for (const agent of agents) {
+      const traces = loadTraces(".runs", { agent: agent.name, last: Number(flags.last) || undefined });
+      if (!traces.length) {
+        console.log(`No traces for ${agent.name} yet. Run evals or real tasks first.`);
+        continue;
+      }
+      const file = await proposeImprovements({ provider: planFromEnv() ?? providerFromEnv(), agent, analysis: analyze(traces) });
+      console.log(`Proposals for ${agent.name}: ${file}`);
+    }
+    console.log("Review the proposals, apply what makes sense, then rerun evals.");
+    return;
+  }
+
+  const agent = await loadAgent(str(flags.agent) ?? "example-stats");
+
 
   if (command === "run") {
     const task = positional.join(" ");
@@ -98,22 +145,7 @@ async function main() {
     return;
   }
 
-  if (command === "eval") {
-    const runtime = await createRuntime(str(flags.runtime) ?? (process.env.HARNESS_RUNTIME || "native"));
-    const report = await runEvals({
-      agent,
-      runtime,
-      judge: judgeFromEnv(),
-      pricing: pricingFromEnv(),
-      filter: str(flags.filter),
-      repeat: Number(flags.repeat) || 1,
-      without: (flags.without as string[]) ?? [],
-    });
-    process.exitCode = report.passRate === 1 ? 0 : 1;
-    return;
-  }
-
-  console.log("Commands: run, eval, analyze, improve, lint. See README.md.");
+  console.log("Commands: run, eval, compare, analyze, improve, lint. See README.md.");
 }
 
 main().catch((err) => {

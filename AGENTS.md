@@ -8,6 +8,7 @@ TypeScript, Node 22, ESM.
 - `npm run task -- --agent <name> "<task>"` — one run (`--resume <runId>` to continue).
 - `npm run eval -- --agent <name> [--repeat N] [--without sensor:x]` — eval cases.
 - `npm run analyze` / `npm run improve -- --agent <name>` — error analysis, harness proposals.
+- `npm run compare -- --agent <name>` — latest eval report per model/runtime (model changes: see `docs/cadence.md`).
 - `npm run new-agent -- <name>` — scaffold from `agents/_template`.
 - `npm run serve:http` / `serve:mcp` / `serve:discord` — start a surface.
 

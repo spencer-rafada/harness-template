@@ -66,6 +66,7 @@ export function lintAgent(agent: AgentConfig, opts: { isTemplate?: boolean } = {
         ids.add(c.id);
       }
       if (!opts.isTemplate && cases.length < 5) add("warn", `${cases.length} eval cases. Aim for 5–20 real tasks, including edge cases.`);
+      if (!opts.isTemplate && !cases.some((c) => c.tags?.includes("smoke"))) add("warn", 'no eval case tagged "smoke". Tag 2–5 fast, important cases; CI runs them on every pull request.');
       if (!opts.isTemplate && cases.some((c) => /\bTODO\b/.test(c.task))) add("error", "eval cases still contain TODO.");
     } catch (err) {
       add("error", `evals file is invalid: ${err instanceof Error ? err.message.slice(0, 200) : err}`);

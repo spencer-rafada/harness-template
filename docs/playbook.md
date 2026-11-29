@@ -91,7 +91,7 @@ npm run analyze -- --agent <job>
 - [ ] Set API keys and per-run caps; turn on `HARNESS_LOG=json` or `HARNESS_OTEL=1`.
 - [ ] Turn on `.github/workflows/evals.yml` (set the model variables and API key secret).
 
-## Step 10 — Keep steering
+## Step 10 — Keep steering (see docs/cadence.md for the full rhythm)
 
 - [ ] Weekly: `analyze` → `improve` → review → apply → `eval`.
 - [ ] Every real failure becomes a new eval case.

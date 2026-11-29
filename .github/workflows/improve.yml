@@ -1,0 +1,52 @@
+# Monthly self-improvement review (human in the loop).
+# Runs the full evals to collect fresh traces, then asks a model for harness proposals and
+# opens ONE issue with them. Nothing is changed automatically: you review, apply, rerun evals.
+name: improve
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "41 10 1 * *" # 1st of each month
+permissions:
+  contents: read
+  issues: write
+jobs:
+  improve:
+    runs-on: ubuntu-latest
+    if: ${{ vars.HARNESS_MODEL != '' }}
+    env:
+      HARNESS_PROVIDER: ${{ vars.HARNESS_PROVIDER }}
+      HARNESS_MODEL: ${{ vars.HARNESS_MODEL }}
+      HARNESS_PLAN_PROVIDER: ${{ vars.HARNESS_PLAN_PROVIDER }}
+      HARNESS_PLAN_MODEL: ${{ vars.HARNESS_PLAN_MODEL }}
+      HARNESS_JUDGE_MODEL: ${{ vars.HARNESS_JUDGE_MODEL }}
+      HARNESS_JUDGE_PROVIDER: ${{ vars.HARNESS_JUDGE_PROVIDER }}
+      HARNESS_RUNTIME: ${{ vars.HARNESS_RUNTIME || 'native' }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run eval -- --agent all --repeat 2 --fail-under 0
+      - run: npm run analyze | tee analysis.txt
+      - run: npm run improve -- --agent all
+      - name: Open a review issue
+        run: |
+          {
+            echo "Monthly harness review. Apply what makes sense, then rerun evals. Nothing was changed automatically."
+            echo
+            echo '```'
+            cat analysis.txt
+            echo '```'
+            for f in .runs/improve/*.md; do echo; cat "$f"; done
+          } > body.md
+          gh issue create --title "Harness review: $(date +%Y-%m)" --body-file body.md
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: improve-runs
+          path: .runs/

@@ -65,6 +65,7 @@ Each finding from the sources (docs/sources.md) checked against this template.
 | Sensor fire rate ("does it ever fire?") | Fowler | ✅ | `npm run analyze` |
 | Lint the harness | HumanLayer, OpenAI | ✅ | `npm run lint:harness` (in `check` and CI) |
 | Ablation | Anthropic #2 | ✅ | `--without` |
+| Operating cadence: PR smoke evals, weekly evals, monthly review, model change protocol | Anthropic, O'Reilly, LangChain, Hamel | ✅ | `docs/cadence.md`, `.github/workflows/` |
 | Self-improvement proposals | LangChain, OpenAI, AHE paper | ✅ | `npm run improve` (human reviews) |
 | Judge agrees with human labels | Hamel | ❌ | Next: label a sample, report agreement |
 

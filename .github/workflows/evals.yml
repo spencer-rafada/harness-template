@@ -1,15 +1,25 @@
-# Scheduled evals: catch drift when providers update models (Fowler: continuous sensors).
-# Needs repository secrets: ANTHROPIC_API_KEY (or OPENAI_API_KEY) and variables HARNESS_PROVIDER, HARNESS_MODEL.
+# Weekly full evals (catch drift when providers update models — Fowler's continuous sensors),
+# plus a manual run to try a NEW MODEL before switching.
+#
+# Setup (repo Settings → Secrets and variables → Actions):
+#   secrets:   ANTHROPIC_API_KEY and/or OPENAI_API_KEY
+#   variables: HARNESS_PROVIDER, HARNESS_MODEL, optional HARNESS_JUDGE_PROVIDER/MODEL, HARNESS_RUNTIME
 name: evals
 on:
   workflow_dispatch:
     inputs:
       agent:
-        description: Agent to evaluate
-        default: example-stats
+        description: Agent to evaluate ("all" for every agent)
+        default: all
       repeat:
         description: Trials per case
         default: "2"
+      model:
+        description: Try a different model (leave empty to use HARNESS_MODEL)
+        default: ""
+      runtime:
+        description: native | claude-agent-sdk | openai-agents (empty = HARNESS_RUNTIME)
+        default: ""
   schedule:
     - cron: "17 9 * * 1" # Mondays
 jobs:
@@ -21,6 +31,7 @@ jobs:
       HARNESS_MODEL: ${{ vars.HARNESS_MODEL }}
       HARNESS_JUDGE_MODEL: ${{ vars.HARNESS_JUDGE_MODEL }}
       HARNESS_JUDGE_PROVIDER: ${{ vars.HARNESS_JUDGE_PROVIDER }}
+      HARNESS_RUNTIME: ${{ inputs.runtime || vars.HARNESS_RUNTIME || 'native' }}
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
     steps:
@@ -30,9 +41,35 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run eval -- --agent ${{ inputs.agent || 'example-stats' }} --repeat ${{ inputs.repeat || '2' }}
-      - run: npm run analyze -- --agent ${{ inputs.agent || 'example-stats' }}
+      # Restore earlier reports so this run is compared with the last one (regressions, deltas).
+      - uses: actions/cache/restore@v4
+        with:
+          path: .runs/evals
+          key: eval-reports-${{ github.run_id }}
+          restore-keys: eval-reports-
+      - name: Evals
+        env:
+          MODEL: ${{ inputs.model }}
+          AGENT: ${{ inputs.agent || 'all' }}
+          REPEAT: ${{ inputs.repeat || '2' }}
+        run: |
+          if [ -n "$MODEL" ]; then
+            npm run eval -- --agent "$AGENT" --repeat "$REPEAT" --model "$MODEL" --fail-under 0
+          else
+            npm run eval -- --agent "$AGENT" --repeat "$REPEAT" --fail-under 0
+          fi
+      - name: Error analysis
         if: always()
+        run: npm run analyze
+      - name: Compare models and runtimes
+        if: always()
+        run: |
+          for a in $(ls agents | grep -v '^_'); do npm run compare -- --agent "$a"; done
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: .runs/evals
+          key: eval-reports-${{ github.run_id }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -3,9 +3,18 @@
     "id": "todo-first-case",
     "task": "TODO: a real task a user would ask",
     "checks": [
-      { "type": "status", "value": "completed" },
-      { "type": "contains", "value": "TODO: something the right answer must include" }
+      {
+        "type": "status",
+        "value": "completed"
+      },
+      {
+        "type": "contains",
+        "value": "TODO: something the right answer must include"
+      }
     ],
-    "tags": ["basic"]
+    "tags": [
+      "basic",
+      "smoke"
+    ]
   }
 ]
