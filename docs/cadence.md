@@ -72,6 +72,35 @@ Evals cost money. Keep them proportional:
 - Use a cheaper judge model where it agrees with you, and set `HARNESS_PRICE_*` so reports show cost.
 - If evals are too costly, cut cases that never fail and never change — not the trials on cases that matter.
 
+## Local models: free, but not a substitute
+
+Evals measure **this harness with this model**. A different model gives different results, so a
+local model can't tell you how your production model will score. Use each for what it's good at:
+
+| Use a local model for | Use your production model for |
+|---|---|
+| Building and debugging tools, schemas, sensors, surfaces | Weekly evals and release decisions |
+| Catching crashes, broken tools, invalid inputs | Pass-rate thresholds (`--fail-under`) on main |
+| Fast iteration on instructions before a real run | Model change protocol and runtime comparisons |
+| PR smoke evals when you need $0 CI (looser threshold) | Judging quality (`llmJudge`) |
+
+Run one with any OpenAI-compatible server (Ollama, LM Studio, vLLM):
+
+```bash
+# .env.local-style overrides
+HARNESS_PROVIDER=openai
+OPENAI_BASE_URL=http://localhost:11434/v1   # Ollama
+HARNESS_MODEL=<a local model with good tool calling>
+npm run eval -- --agent all --filter smoke
+```
+
+Notes:
+- Pick a local model that supports tool calling well; weak tool calling shows up as tool errors in `analyze`.
+- Reports are kept per model, so local runs never mix with production baselines (`npm run compare`).
+- Computational sensors (`groundedNumbers`, patterns) cost nothing with any model. Inferential judges
+  on a local model are less reliable — check them against a few of your own verdicts first.
+- Mixing is fine: `HARNESS_PLAN_MODEL` on a hosted model, acting on a local one — but measure it.
+
 ## Setup checklist
 
 - [ ] Tag 2–5 fast, important cases per agent with `"smoke"` (the linter warns if none).

@@ -16,12 +16,17 @@ type ChatMessage = OpenAI.Chat.Completions.ChatCompletionMessageParam;
 export class OpenAIProvider implements ModelProvider {
   readonly id: string;
   private client: OpenAI;
+  /** OpenAI-compatible servers (Ollama, vLLM, LM Studio) expect max_tokens; OpenAI expects max_completion_tokens. */
+  private compatible: boolean;
 
   constructor(private model: string, opts: { apiKey?: string; baseURL?: string } = {}) {
     this.id = `openai:${model}`;
+    const baseURL = opts.baseURL ?? (process.env.OPENAI_BASE_URL || undefined);
+    this.compatible = Boolean(baseURL);
     this.client = new OpenAI({
-      apiKey: opts.apiKey ?? process.env.OPENAI_API_KEY,
-      baseURL: opts.baseURL ?? (process.env.OPENAI_BASE_URL || undefined),
+      // Local servers usually ignore the key, but the client needs one.
+      apiKey: opts.apiKey ?? (process.env.OPENAI_API_KEY || (baseURL ? "local" : undefined)),
+      baseURL,
       // Retries 429/5xx with backoff. Configure with HARNESS_MAX_RETRIES.
       maxRetries: Number(process.env.HARNESS_MAX_RETRIES ?? 3),
     });
@@ -67,7 +72,7 @@ export class OpenAIProvider implements ModelProvider {
 
     const res = await this.client.chat.completions.create({
       model: this.model,
-      max_completion_tokens: req.maxTokens,
+      ...(this.compatible ? { max_tokens: req.maxTokens } : { max_completion_tokens: req.maxTokens }),
       messages,
       ...(req.tools.length
         ? {
