@@ -1,0 +1,40 @@
+# Scheduled evals: catch drift when providers update models (Fowler: continuous sensors).
+# Needs repository secrets: ANTHROPIC_API_KEY (or OPENAI_API_KEY) and variables HARNESS_PROVIDER, HARNESS_MODEL.
+name: evals
+on:
+  workflow_dispatch:
+    inputs:
+      domain:
+        description: Domain to evaluate
+        default: example-stats
+      repeat:
+        description: Trials per case
+        default: "2"
+  schedule:
+    - cron: "17 9 * * 1" # Mondays
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    if: ${{ vars.HARNESS_MODEL != '' }}
+    env:
+      HARNESS_PROVIDER: ${{ vars.HARNESS_PROVIDER }}
+      HARNESS_MODEL: ${{ vars.HARNESS_MODEL }}
+      HARNESS_JUDGE_MODEL: ${{ vars.HARNESS_JUDGE_MODEL }}
+      HARNESS_JUDGE_PROVIDER: ${{ vars.HARNESS_JUDGE_PROVIDER }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run eval -- --domain ${{ inputs.domain || 'example-stats' }} --repeat ${{ inputs.repeat || '2' }}
+      - run: npm run analyze -- --domain ${{ inputs.domain || 'example-stats' }}
+        if: always()
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-runs
+          path: .runs/

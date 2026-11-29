@@ -22,6 +22,8 @@ export class OpenAIProvider implements ModelProvider {
     this.client = new OpenAI({
       apiKey: opts.apiKey ?? process.env.OPENAI_API_KEY,
       baseURL: opts.baseURL ?? (process.env.OPENAI_BASE_URL || undefined),
+      // Retries 429/5xx with backoff. Configure with HARNESS_MAX_RETRIES.
+      maxRetries: Number(process.env.HARNESS_MAX_RETRIES ?? 3),
     });
   }
 

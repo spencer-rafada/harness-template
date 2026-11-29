@@ -84,15 +84,40 @@ function matches(a: Num, source: number): boolean {
  * Use a different model from the generator when you can, and tune the rubric by reading
  * its decisions in the traces (out of the box, judges are too lenient).
  */
-export function llmJudge(opts: { name?: string; judge: ModelProvider; rubric: string }): Sensor {
+export interface JudgeExample {
+  task: string;
+  answer: string;
+  pass: boolean;
+  feedback: string;
+}
+
+export function llmJudge(opts: {
+  name?: string;
+  judge: ModelProvider;
+  rubric: string;
+  /** Graded examples calibrate the judge and reduce score drift (Anthropic). Include failures. */
+  examples?: JudgeExample[];
+}): Sensor {
+  const examples = opts.examples?.length
+    ? "\n\nGraded examples:\n" +
+      opts.examples
+        .map(
+          (e, i) =>
+            `Example ${i + 1}\nTask: ${e.task}\nAnswer: ${e.answer}\nVerdict: ${JSON.stringify({ pass: e.pass, feedback: e.feedback })}`,
+        )
+        .join("\n\n")
+    : "";
   return {
     name: opts.name ?? "llm_judge",
     kind: "inferential",
-    async check({ task, answer, toolRecords }) {
+    async check({ task, answer, toolRecords, plan }) {
       const evidence = toolRecords
         .slice(-10)
         .map((r) => `- ${r.name}(${JSON.stringify(r.input)}) -> ${r.output.slice(0, 1_500)}`)
         .join("\n");
+      const criteria = plan?.acceptanceCriteria.length
+        ? `\n\nAcceptance criteria the agent agreed to:\n${plan.acceptanceCriteria.map((c) => `- ${c}`).join("\n")}`
+        : "";
       const res = await opts.judge.complete({
         system:
           "You are a strict reviewer. You did not write this answer. Find real problems; do not approve weak work. " +
@@ -103,7 +128,7 @@ export function llmJudge(opts: { name?: string; judge: ModelProvider; rubric: st
             content: [
               {
                 type: "text",
-                text: `Rubric:\n${opts.rubric}\n\nTask:\n${task}\n\nTool evidence:\n${evidence || "(none)"}\n\nAnswer:\n${answer}`,
+                text: `Rubric:\n${opts.rubric}${criteria}${examples}\n\nTask:\n${task}\n\nTool evidence:\n${evidence || "(none)"}\n\nAnswer:\n${answer}`,
               },
             ],
           },

@@ -25,8 +25,16 @@ export const domain: DomainConfig = {
   tools: [...sharedTools, ...tools],
   sensors: [...sharedSensors, ...sensors],
   skillsDir: here("./skills"),
-  // Runs before every tool that is not marked readOnly. Add stricter rules with combine(...).
+  // Runs before every tool that is not marked readOnly. Add stricter rules with combine(...),
+  // e.g. combine(sharedPolicy, askFor([{ tool: "send_email", reason: "Sends to a customer" }])).
   policy: sharedPolicy,
+  // "optional" adds an update_plan tool; "required" = plan + acceptance criteria before acting.
+  planning: "off",
+  // Deterministic code around the model. Keep it silent unless it changes what the agent should do.
+  hooks: {
+    // onStart: () => "Facts the agent should know up front (data freshness, user's team, ...)",
+    // beforeFinish: (_ctx, answer) => (answer.includes("TBD") ? "Remove placeholders." : undefined),
+  },
   // TODO: tune after reading a few traces. Small budgets surface problems early.
   budgets: { maxSteps: 20, maxVerifyRetries: 2 },
   evalsFile: here("./evals/cases.json"),

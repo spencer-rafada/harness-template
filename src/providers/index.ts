@@ -31,6 +31,11 @@ export function judgeFromEnv(): ModelProvider {
   return providerFromEnv("HARNESS");
 }
 
+/** Optional planning model for routing (HARNESS_PLAN_PROVIDER / HARNESS_PLAN_MODEL). */
+export function planFromEnv(): ModelProvider | undefined {
+  return process.env.HARNESS_PLAN_MODEL ? providerFromEnv("HARNESS_PLAN") : undefined;
+}
+
 export interface Pricing {
   inputPerMTok: number;
   outputPerMTok: number;

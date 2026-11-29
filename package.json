@@ -10,10 +10,13 @@
   "scripts": {
     "agent": "tsx src/cli.ts run",
     "eval": "tsx src/cli.ts eval",
+    "analyze": "tsx src/cli.ts analyze",
+    "improve": "tsx src/cli.ts improve",
+    "lint:harness": "tsx src/cli.ts lint",
     "new-domain": "tsx scripts/new-domain.ts",
     "typecheck": "tsc",
     "test": "vitest run",
-    "check": "npm run typecheck && npm test"
+    "check": "npm run typecheck && npm run lint:harness && npm test"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",

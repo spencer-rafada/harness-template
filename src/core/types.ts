@@ -58,6 +58,12 @@ export interface ToolContext {
   /** Folder for this run. Tools can write large outputs here (state module). */
   runDir: string;
   signal?: AbortSignal;
+  /** The provider running this agent. Sub-agent tools use it by default. */
+  provider?: ModelProvider;
+  /** Where runs are stored. Sub-agents write their runs here too. */
+  runsDir?: string;
+  /** Sub-agent depth (0 = top-level agent). */
+  depth?: number;
 }
 
 export interface Tool<I = any> {
@@ -67,8 +73,10 @@ export interface Tool<I = any> {
   input?: z.ZodType<I>;
   /** Raw JSON Schema, for tools that come from elsewhere (e.g. MCP). Used when `input` is absent. */
   jsonSchema?: Record<string, unknown>;
-  /** Read-only tools are safe to run without a policy check. Default: false. */
+  /** Read-only tools are safe to run without a policy check, and in parallel. Default: false. */
   readOnly?: boolean;
+  /** Overrides budgets.toolTimeoutMs for this tool. */
+  timeoutMs?: number;
   run(input: I, ctx: ToolContext): Promise<string | ToolOutput>;
 }
 
@@ -85,12 +93,27 @@ export interface ToolRecord {
   isError: boolean;
 }
 
+// ---------- Plan (module: context — recitation / sprint contract) ----------
+
+export interface PlanStep {
+  step: string;
+  status: "todo" | "doing" | "done";
+}
+
+export interface Plan {
+  steps: PlanStep[];
+  /** What "done" means for this task, agreed before acting. Judges check against it. */
+  acceptanceCriteria: string[];
+}
+
 // ---------- Sensors (module: verification) ----------
 
 export interface SensorContext {
   task: string;
   answer: string;
   toolRecords: ToolRecord[];
+  /** The agent's plan and acceptance criteria, when the domain uses planning. */
+  plan?: Plan;
 }
 
 export interface SensorResult {
@@ -108,11 +131,54 @@ export interface Sensor {
 
 // ---------- Permissions (module: sandbox) ----------
 
-export type PolicyDecision = { allow: true } | { allow: false; reason: string };
+export type PolicyDecision =
+  | { allow: true }
+  | { allow: false; reason: string }
+  /** Pause and ask a human (see Approver). Denied if no approver is configured. */
+  | { allow: "ask"; reason: string };
 
 export interface Policy {
   /** Called before every non-read-only tool call. */
   check(toolName: string, input: unknown): PolicyDecision | Promise<PolicyDecision>;
+}
+
+export interface ApprovalRequest {
+  runId: string;
+  toolName: string;
+  input: unknown;
+  reason: string;
+}
+
+/** A human (CLI prompt, Slack button, web modal) approves or rejects a risky action. */
+export interface Approver {
+  approve(req: ApprovalRequest): Promise<{ approved: boolean; note?: string }>;
+}
+
+// ---------- Hooks (module: agent loop — middleware) ----------
+
+export interface HookContext {
+  runId: string;
+  runDir: string;
+  task: string;
+  step: number;
+  usage: Usage;
+}
+
+/**
+ * Deterministic code around the model. Return values are optional.
+ * Keep hooks silent on success: only add text when it changes what the agent should do.
+ */
+export interface Hooks {
+  /** Add facts to the first user message (environment, data freshness, user profile...). */
+  onStart?(ctx: HookContext): Promise<string | void> | string | void;
+  /** Called before every model call. Return text to add as a note to the agent. */
+  beforeModel?(ctx: HookContext): Promise<string | void> | string | void;
+  /** Called after each tool call. Return text to append to that tool's result. */
+  afterTool?(ctx: HookContext, record: ToolRecord): Promise<string | void> | string | void;
+  /** Called on a final answer, before sensors. Return text to send back instead of finishing. */
+  beforeFinish?(ctx: HookContext, answer: string): Promise<string | void> | string | void;
+  /** Every trace event, for live UIs or external logging. */
+  onEvent?(event: Record<string, unknown>): void;
 }
 
 // ---------- Budgets (module: agent loop) ----------
@@ -128,10 +194,20 @@ export interface Budgets {
   maxVerifyRetries: number;
   /** Same tool + same input this many times = loop. The harness tells the agent to change approach. */
   loopThreshold: number;
+  /** Same tool this many times with ANY input = likely stuck (LangChain's per-file edit count). */
+  maxCallsPerTool: number;
   /** Tool outputs longer than this are offloaded to a file (head + tail stay in context). */
   maxToolOutputChars: number;
   /** Max tokens per model response. */
   maxTokensPerResponse: number;
+  /** Default timeout for one tool call. */
+  toolTimeoutMs: number;
+  /** At this fraction of steps or time, tell the agent to wrap up and verify. 0 disables. */
+  warnAtFraction: number;
+  /** When one request's input passes this many tokens, older turns are compacted. 0 disables. */
+  compactAtInputTokens: number;
+  /** How many recent messages to keep verbatim when compacting. */
+  compactKeepRecent: number;
 }
 
 export const DEFAULT_BUDGETS: Budgets = {
@@ -141,8 +217,13 @@ export const DEFAULT_BUDGETS: Budgets = {
   maxWallClockMs: 5 * 60_000,
   maxVerifyRetries: 2,
   loopThreshold: 3,
+  maxCallsPerTool: 12,
   maxToolOutputChars: 8_000,
   maxTokensPerResponse: 4_096,
+  toolTimeoutMs: 60_000,
+  warnAtFraction: 0.75,
+  compactAtInputTokens: 120_000,
+  compactKeepRecent: 6,
 };
 
 // ---------- Domain (everything domain-specific plugs in here) ----------
@@ -156,7 +237,14 @@ export interface DomainConfig {
   /** Folder with skills/<name>/SKILL.md. Loaded on demand (progressive disclosure). */
   skillsDir?: string;
   policy?: Policy;
+  hooks?: Hooks;
   budgets?: Partial<Budgets>;
+  /**
+   * Planning: adds an update_plan tool (todo list kept at the end of context).
+   * "required" also makes the agent write a plan with acceptance criteria before other tools
+   * (a sprint contract) — inferential sensors then judge against those criteria.
+   */
+  planning?: "off" | "optional" | "required";
   /** Path to evals/cases.json */
   evalsFile?: string;
 }
@@ -177,7 +265,10 @@ export interface RunResult {
   steps: number;
   usage: Usage;
   costUsd?: number;
+  /** cachedInputTokens / inputTokens — Manus calls this the #1 production metric. */
+  cacheHitRate: number;
   toolRecords: ToolRecord[];
+  plan?: Plan;
   traceFile: string;
   durationMs: number;
 }

@@ -27,15 +27,32 @@ export function denyPatterns(rules: Array<{ tool?: string; pattern: RegExp; reas
   };
 }
 
-/** All policies must allow. */
+/** Ask a human before calls that match (needs an Approver on runAgent; denied otherwise). */
+export function askFor(rules: Array<{ tool?: string; pattern?: RegExp; reason: string }>): Policy {
+  return {
+    check(name, input): PolicyDecision {
+      const text = JSON.stringify(input ?? "");
+      for (const r of rules) {
+        if (r.tool && r.tool !== name) continue;
+        if (r.pattern && !r.pattern.test(text)) continue;
+        return { allow: "ask", reason: r.reason };
+      }
+      return { allow: true };
+    },
+  };
+}
+
+/** All policies must allow. The first deny wins; otherwise the first "ask" wins. */
 export function combine(...policies: Policy[]): Policy {
   return {
     async check(name, input) {
+      let ask: PolicyDecision | undefined;
       for (const p of policies) {
         const d = await p.check(name, input);
-        if (!d.allow) return d;
+        if (d.allow === false) return d;
+        if (d.allow === "ask" && !ask) ask = d;
       }
-      return { allow: true };
+      return ask ?? { allow: true };
     },
   };
 }

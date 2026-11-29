@@ -13,7 +13,11 @@ export class AnthropicProvider implements ModelProvider {
 
   constructor(private model: string, opts: { apiKey?: string } = {}) {
     this.id = `anthropic:${model}`;
-    this.client = new Anthropic({ apiKey: opts.apiKey ?? process.env.ANTHROPIC_API_KEY });
+    this.client = new Anthropic({
+      apiKey: opts.apiKey ?? process.env.ANTHROPIC_API_KEY,
+      // Retries 429/5xx with backoff. Configure with HARNESS_MAX_RETRIES.
+      maxRetries: Number(process.env.HARNESS_MAX_RETRIES ?? 3),
+    });
   }
 
   async complete(req: CompletionRequest): Promise<CompletionResponse> {
@@ -42,6 +46,14 @@ export class AnthropicProvider implements ModelProvider {
         ),
       };
     });
+
+    // Moving cache breakpoint on the newest block: the whole history so far is cached for the
+    // next call (Manus: keep the prefix stable + append-only, and caching does the rest).
+    const lastMsg = messages.at(-1);
+    if (lastMsg && Array.isArray(lastMsg.content) && lastMsg.content.length) {
+      const block = lastMsg.content.at(-1) as { cache_control?: { type: "ephemeral" } };
+      block.cache_control = { type: "ephemeral" };
+    }
 
     const res = await this.client.messages.create({
       model: this.model,

@@ -11,6 +11,7 @@ export function defineTool<S extends z.ZodType>(def: {
   description: string;
   input: S;
   readOnly?: boolean;
+  timeoutMs?: number;
   run(input: z.infer<S>, ctx: ToolContext): Promise<string | ToolOutput>;
 }): Tool<z.infer<S>> {
   return def as unknown as Tool<z.infer<S>>;
@@ -53,7 +54,12 @@ export class ToolRegistry {
   }
 
   /** Validates input and runs the tool. Never throws: failures come back as teaching errors. */
-  async execute(name: string, rawInput: unknown, ctx: ToolContext): Promise<ToolOutput> {
+  async execute(
+    name: string,
+    rawInput: unknown,
+    ctx: ToolContext,
+    defaultTimeoutMs = 60_000,
+  ): Promise<ToolOutput & { timedOut?: boolean }> {
     const tool = this.tools.get(name);
     if (!tool) {
       return {
@@ -77,8 +83,27 @@ export class ToolRegistry {
       input = parsed.data;
     }
 
+    const timeoutMs = tool.timeoutMs ?? defaultTimeoutMs;
+    const controller = new AbortController();
+    const onParentAbort = () => controller.abort();
+    ctx.signal?.addEventListener("abort", onParentAbort, { once: true });
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<"timeout">((resolve) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        resolve("timeout");
+      }, timeoutMs);
+    });
+
     try {
-      const result = await tool.run(input, ctx);
+      const result = await Promise.race([tool.run(input, { ...ctx, signal: controller.signal }), timeout]);
+      if (result === "timeout") {
+        return {
+          isError: true,
+          timedOut: true,
+          output: `Tool "${name}" timed out after ${timeoutMs}ms. Narrow the request (smaller range, fewer rows) or try another approach.`,
+        };
+      }
       return typeof result === "string" ? { output: result } : result;
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -86,6 +111,9 @@ export class ToolRegistry {
         isError: true,
         output: `Tool "${name}" failed: ${message}\nCheck the input, or try a different approach.`,
       };
+    } finally {
+      clearTimeout(timer);
+      ctx.signal?.removeEventListener("abort", onParentAbort);
     }
   }
 }

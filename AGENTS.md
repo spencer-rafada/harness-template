@@ -4,16 +4,17 @@ Baseline for agent harnesses: one repo per product, one folder per domain (agent
 TypeScript, Node 22, ESM.
 
 ## Commands
-- `npm run check` — typecheck + tests. Run before every commit.
-- `npm run agent -- --domain <name> "<task>"` — one run.
-- `npm run eval -- --domain <name>` — run eval cases.
+- `npm run check` — typecheck + harness lint + tests. Run before every commit.
+- `npm run agent -- --domain <name> "<task>"` — one run (`--resume <runId>` to continue).
+- `npm run eval -- --domain <name> [--repeat N] [--without sensor:x]` — eval cases.
+- `npm run analyze` / `npm run improve -- --domain <name>` — error analysis, harness proposals.
 - `npm run new-domain -- <name>` — scaffold from `domains/_template`.
 
 ## Map
 - `src/` — core harness, owned by harness-template. Interfaces: `src/core/types.ts`. Loop: `src/core/loop.ts`.
 - `shared/` — this product's tools, sensors, policy, and rules used by every domain.
 - `domains/<name>/` — one agent job: instructions, tools, sensors, skills, evals.
-- Docs: `docs/framework.md` (why), `docs/new-domain-checklist.md` (how), `docs/product-setup.md` (products).
+- Docs: `docs/framework.md` (why), `docs/patterns.md` (loop patterns), `docs/new-domain-checklist.md` (how), `docs/product-setup.md` (products).
 
 ## Rules
 - In a product repo, do not edit `src/`. Change the core in harness-template, then merge.

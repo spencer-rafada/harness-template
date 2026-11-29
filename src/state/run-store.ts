@@ -2,15 +2,26 @@
  * Module: state.
  * Each run gets a folder: .runs/<runId>/
  *   trace.jsonl      every event (observability)
- *   artifacts/       offloaded tool outputs and files the agent writes
+ *   state.json       task, messages, plan — saved every step so a run can be resumed
+ *   plan.json        the agent's plan, when planning is on
+ *   artifacts/       offloaded tool outputs, transcripts, files the agent writes
  *   result.json      final result
  * Files are the agent's durable memory. Context is just a window onto them.
  */
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
-import { join, resolve, relative } from "node:path";
+import { join, resolve, relative, sep } from "node:path";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
+import type { Message, Plan } from "../core/types.js";
 import { defineTool } from "../tools/registry.js";
+
+export interface RunState {
+  domain: string;
+  task: string;
+  messages: Message[];
+  plan?: Plan;
+  verifyRetries: number;
+}
 
 export interface RunStore {
   runId: string;
@@ -18,12 +29,15 @@ export interface RunStore {
   artifactsDir: string;
   writeArtifact(name: string, content: string): string;
   writeResult(result: unknown): void;
+  saveState(state: RunState): void;
+  loadState(): RunState | undefined;
 }
 
 export function createRunStore(baseDir = ".runs", runId = newRunId()): RunStore {
   const runDir = resolve(baseDir, runId);
   const artifactsDir = join(runDir, "artifacts");
   mkdirSync(artifactsDir, { recursive: true });
+  const stateFile = join(runDir, "state.json");
   return {
     runId,
     runDir,
@@ -35,6 +49,12 @@ export function createRunStore(baseDir = ".runs", runId = newRunId()): RunStore 
     },
     writeResult(result) {
       writeFileSync(join(runDir, "result.json"), JSON.stringify(result, null, 2));
+    },
+    saveState(state) {
+      writeFileSync(stateFile, JSON.stringify(state));
+    },
+    loadState() {
+      return existsSync(stateFile) ? (JSON.parse(readFileSync(stateFile, "utf8")) as RunState) : undefined;
     },
   };
 }
@@ -50,7 +70,7 @@ function newRunId(): string {
  */
 export function offloadIfLarge(store: RunStore, toolName: string, output: string, maxChars: number): string {
   if (output.length <= maxChars) return output;
-  const path = store.writeArtifact(`${toolName}-${Date.now()}.txt`, output);
+  const path = store.writeArtifact(`${toolName}-${Date.now()}-${randomUUID().slice(0, 4)}.txt`, output);
   const half = Math.floor(maxChars / 2);
   return [
     output.slice(0, half),
@@ -62,7 +82,7 @@ export function offloadIfLarge(store: RunStore, toolName: string, output: string
 export function readArtifactTool(store: RunStore) {
   return defineTool({
     name: "read_artifact",
-    description: "Read part of a file saved in this run (for example an offloaded tool output).",
+    description: "Read part of a file saved in this run (for example an offloaded tool output or a transcript).",
     input: z.object({
       path: z.string().describe("Path shown in the tool output, e.g. artifacts/query-123.txt"),
       offset: z.number().int().min(0).default(0).describe("Character offset to start at"),
@@ -71,11 +91,12 @@ export function readArtifactTool(store: RunStore) {
     readOnly: true,
     async run({ path, offset, limit }) {
       const full = resolve(store.runDir, path);
-      if (!full.startsWith(store.runDir)) return { isError: true, output: "Path must be inside this run's folder." };
+      if (!full.startsWith(store.runDir + sep)) return { isError: true, output: "Path must be inside this run's folder." };
       if (!existsSync(full)) return { isError: true, output: `No file at ${path}.` };
       const text = readFileSync(full, "utf8");
       const slice = text.slice(offset, offset + limit);
-      const more = offset + limit < text.length ? `\n[${text.length - offset - limit} more chars. Next offset: ${offset + limit}]` : "";
+      const more =
+        offset + limit < text.length ? `\n[${text.length - offset - limit} more chars. Next offset: ${offset + limit}]` : "";
       return slice + more;
     },
   });

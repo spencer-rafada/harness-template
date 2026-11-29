@@ -30,6 +30,10 @@ export const domain: DomainConfig = {
   ],
   skillsDir: here("./skills"),
   // All tools are read-only, so no policy is needed. See domains/_template for one.
+  hooks: {
+    // Startup context (LangChain's LocalContextMiddleware): facts the agent should not have to discover.
+    onStart: () => "Dataset: 16 maps played by the Falcons and the Wolves. Rows are per map, from `team`'s view.",
+  },
   budgets: { maxSteps: 12, maxVerifyRetries: 1 },
   evalsFile: here("./evals/cases.json"),
 };
