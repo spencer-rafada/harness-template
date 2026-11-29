@@ -1,6 +1,7 @@
 # AGENTS.md
 
-Baseline for domain-specific agent harnesses. TypeScript, Node 22, ESM.
+Baseline for agent harnesses: one repo per product, one folder per domain (agent job).
+TypeScript, Node 22, ESM.
 
 ## Commands
 - `npm run check` — typecheck + tests. Run before every commit.
@@ -9,12 +10,16 @@ Baseline for domain-specific agent harnesses. TypeScript, Node 22, ESM.
 - `npm run new-domain -- <name>` — scaffold from `domains/_template`.
 
 ## Map
-- Interfaces: `src/core/types.ts`. The loop: `src/core/loop.ts`.
-- Domain-specific code lives only in `domains/<name>/`. Keep `src/` domain-free.
-- Docs: `docs/framework.md` (why), `docs/new-domain-checklist.md` (how).
+- `src/` — core harness, owned by harness-template. Interfaces: `src/core/types.ts`. Loop: `src/core/loop.ts`.
+- `shared/` — this product's tools, sensors, policy, and rules used by every domain.
+- `domains/<name>/` — one agent job: instructions, tools, sensors, skills, evals.
+- Docs: `docs/framework.md` (why), `docs/new-domain-checklist.md` (how), `docs/product-setup.md` (products).
 
 ## Rules
-- `src/` must not import from a provider SDK outside `src/providers/`.
+- In a product repo, do not edit `src/`. Change the core in harness-template, then merge.
+- Code used by 2+ domains goes in `shared/`; otherwise keep it in the domain.
+- `src/` and `shared/` must not import from `domains/`.
+- `src/` must not import a provider SDK outside `src/providers/`.
 - Imports use `.js` extensions (NodeNext).
 - Tool errors must say how to fix the problem.
 - Keep the system prompt stable: no timestamps or ids in `buildSystemPrompt`.

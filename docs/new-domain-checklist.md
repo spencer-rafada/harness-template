@@ -2,6 +2,9 @@
 
 Work top to bottom. Each step should work end to end before the next.
 
+Before the first domain in a product: set up `shared/` (see `docs/product-setup.md`).
+For every later domain: reuse `shared/` first; add domain tools only for what is unique to this job.
+
 ## Stage 1 — Core
 - [ ] **Task spec.** Write 5–20 real tasks in `evals/cases.json`, with checks. Include edge cases (no data, ambiguous ask).
 - [ ] **Size it.** Place the domain on the action × context grid (`docs/framework.md`).

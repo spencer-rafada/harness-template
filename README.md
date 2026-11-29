@@ -5,7 +5,7 @@ A small, readable baseline for building **domain-specific agent harnesses** in T
 - **Model-agnostic.** Anthropic, OpenAI, or any OpenAI-compatible API (OpenRouter, Ollama, vLLM). Add a provider in one file.
 - **Tool-agnostic.** Your own tools (zod-validated) or tools from any MCP server.
 - **Own loop.** No framework hides the agent loop. Every stop condition is explicit.
-- **Domain plug-ins.** Each domain is one folder: instructions, tools, sensors, skills, evals.
+- **One harness per product, many domains.** Use this repo as a GitHub template for each product. Inside a product, `shared/` holds what every agent uses, and each domain (one agent job) is a folder with its own instructions, tools, sensors, skills, and evals. See [docs/product-setup.md](docs/product-setup.md).
 
 > Agent = Model + Harness. The model is the brain; the harness is everything else.
 
@@ -21,6 +21,10 @@ npm run eval  -- --domain example-stats
 ```
 
 Every run writes `.runs/<runId>/trace.jsonl` and `result.json`. Read traces — they are where harness improvements come from.
+
+## Start a product
+
+Click **Use this template** on GitHub to create `<product>-harness`, then follow [docs/product-setup.md](docs/product-setup.md) — including how to pull later template updates.
 
 ## Create a new domain
 
@@ -50,7 +54,7 @@ Guides (feedforward) → agent loop → sensors (feedback), with a capped retry 
 ## Project layout
 
 ```
-src/
+src/           CORE — owned by harness-template. Don't edit in product repos.
   core/        types.ts (all interfaces), loop.ts (the agent loop)
   providers/   anthropic.ts, openai.ts (OpenAI-compatible), mock.ts (tests)
   tools/       registry.ts (defineTool), mcp.ts (MCP adapter)
@@ -60,7 +64,8 @@ src/
   observe/     tracer.ts
   evals/       runner.ts
   cli.ts
-domains/
+shared/        PRODUCT — tools, sensors, policy, rules every domain uses
+domains/       PRODUCT — one folder per agent job
   _template/       copy this for a new domain
   example-stats/   working example: on-the-fly stats with grounded numbers
 docs/              framework, checklist, sources

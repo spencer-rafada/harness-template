@@ -143,6 +143,16 @@ describe("agent loop", () => {
   });
 });
 
+describe("domain template", () => {
+  it("includes shared tools, sensors, and policy", async () => {
+    const { domain } = await import("../domains/_template/domain.js");
+    const { sharedTools, sharedSensors } = await import("../shared/index.js");
+    for (const t of sharedTools) expect(domain.tools).toContain(t);
+    for (const s of sharedSensors) expect(domain.sensors).toContain(s);
+    expect(domain.policy).toBeDefined();
+  });
+});
+
 describe("example-stats domain", () => {
   it("answers with grounded numbers and a sample size", async () => {
     const provider = new MockProvider([

@@ -1,5 +1,5 @@
 /**
- * Module: tools.
+ * Module: tools — tools only THIS domain needs. Tools every domain needs go in shared/tools.ts.
  * - Few, focused tools beat many overlapping ones.
  * - Name and describe each tool so a new teammate would know when to use it.
  * - Return errors that say how to fix the problem.
