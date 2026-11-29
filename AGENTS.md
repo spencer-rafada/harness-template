@@ -24,5 +24,5 @@ TypeScript, Node 22, ESM.
 - Imports use `.js` extensions (NodeNext).
 - Tool errors must say how to fix the problem.
 - Keep the system prompt stable: no timestamps or ids in `buildSystemPrompt`.
-- New loop behavior needs a test in `tests/loop.test.ts` using `MockProvider`.
+- New harness behavior needs a test in `tests/` using `MockProvider` (no API keys in tests).
 - Keep this file under 60 lines. Add a rule only after a real failure.
