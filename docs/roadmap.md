@@ -18,6 +18,7 @@ Each finding from the sources (docs/sources.md) checked against this template.
 | Parallel tool calls | general | ✅ | read-only calls run in parallel |
 | ReAct | — | ✅ | `runAgent` |
 | Ralph loop | Addy, Trivedy, Anthropic | ✅ | `ralphLoop()` |
+| Pluggable runtimes (build on provider harnesses) | Fowler (outer harness), HumanLayer | ✅ | `src/runtimes/` — native, Claude Agent SDK, OpenAI Agents SDK |
 | Streaming tokens to a UI | general | 🟡 | `hooks.onEvent` streams events per step, not per token |
 
 ## Tools and sandbox

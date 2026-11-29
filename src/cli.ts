@@ -2,6 +2,7 @@
  * Usage:
  *   npm run agent    -- --domain example-stats "What is the Falcons' win rate?"
  *   npm run agent    -- --domain example-stats --resume <runId>
+ *   npm run agent    -- --domain example-stats --runtime claude-agent-sdk "..."   (native | claude-agent-sdk | openai-agents)
  *   npm run eval     -- --domain example-stats [--filter basic] [--repeat 3] [--without sensor:grounded_numbers]
  *   npm run analyze  -- [--domain example-stats] [--last 50]
  *   npm run improve  -- --domain example-stats [--last 50]
@@ -11,13 +12,13 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { DomainConfig } from "./core/types.js";
-import { runAgent } from "./core/loop.js";
 import { runEvals } from "./evals/runner.js";
 import { analyze, loadTraces, printAnalysis } from "./observe/analyze.js";
 import { proposeImprovements } from "./observe/improve.js";
 import { lintDomain, listDomains } from "./lint/harness-lint.js";
 import { cliApprover } from "./verify/approvals.js";
 import { judgeFromEnv, planFromEnv, pricingFromEnv, providerFromEnv } from "./providers/index.js";
+import { createRuntime } from "./runtimes/index.js";
 
 if (existsSync(".env")) process.loadEnvFile(".env");
 
@@ -85,10 +86,8 @@ async function main() {
     const task = positional.join(" ");
     const resume = str(flags.resume);
     if (!task && !resume) throw new Error('Give a task: npm run agent -- --domain example-stats "your question"');
-    const plan = planFromEnv();
-    const result = await runAgent({
-      provider: providerFromEnv(),
-      routing: plan ? { plan } : undefined,
+    const runtime = await createRuntime(str(flags.runtime) ?? (process.env.HARNESS_RUNTIME || "native"));
+    const result = await runtime.run({
       domain,
       task: task || undefined,
       resume,
@@ -108,16 +107,15 @@ async function main() {
   }
 
   if (command === "eval") {
-    const plan = planFromEnv();
+    const runtime = await createRuntime(str(flags.runtime) ?? (process.env.HARNESS_RUNTIME || "native"));
     const report = await runEvals({
       domain,
-      provider: providerFromEnv(),
+      runtime,
       judge: judgeFromEnv(),
       pricing: pricingFromEnv(),
       filter: str(flags.filter),
       repeat: Number(flags.repeat) || 1,
       without: (flags.without as string[]) ?? [],
-      runOptions: plan ? { routing: { plan } } : undefined,
     });
     process.exitCode = report.passRate === 1 ? 0 : 1;
     return;

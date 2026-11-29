@@ -19,8 +19,10 @@
     "check": "npm run typecheck && npm run lint:harness && npm test"
   },
   "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.3.332",
     "@anthropic-ai/sdk": "^1.14.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "@openai/agents": "^0.22.0",
     "openai": "^7.65.0",
     "zod": "^4.6.7"
   },

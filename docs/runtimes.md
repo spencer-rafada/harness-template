@@ -1,0 +1,72 @@
+# Runtimes
+
+A **runtime** is the engine that runs the agent loop: it calls the model, runs tools, and decides
+when a turn ends. Everything else in this template is the **outer harness** and stays the same
+whichever runtime you choose:
+
+| Stays the same | Changes with the runtime |
+|---|---|
+| Domains, `shared/`, tools, skills, instructions | Who runs the loop |
+| Policy, approvals, timeouts, offloading, loop detection | Built-in tools (Claude Code's Read/Bash/WebSearch...) |
+| Sensors and the verify-and-retry loop | Context management (compaction, sub-agents) |
+| Traces, evals, `analyze`, `improve`, lint | Which models you can use |
+
+## The runtimes
+
+| Runtime | Set with | Models | Good for |
+|---|---|---|---|
+| `native` (default) | `HARNESS_RUNTIME=native` | Any provider in `src/providers/` | Full control, learning, model-agnostic products |
+| `claude-agent-sdk` | `HARNESS_RUNTIME=claude-agent-sdk` | Claude | Claude Code's mature loop, built-in tools, compaction, sub-agents |
+| `openai-agents` | `HARNESS_RUNTIME=openai-agents` | OpenAI (others via the SDK's model adapters) | Teams already on the OpenAI stack |
+
+```bash
+npm run agent -- --domain example-stats --runtime claude-agent-sdk "Who is stronger on Inferno?"
+npm run eval  -- --domain example-stats --runtime openai-agents --repeat 2
+```
+
+In code:
+
+```ts
+import { nativeRuntime, providerFromEnv } from "./src/index.js";
+import { claudeAgentSdkRuntime } from "./src/runtimes/claude-agent-sdk.js";
+
+const runtime = claudeAgentSdkRuntime({ model: "claude-sonnet-5-5", builtinTools: ["Read", "Grep"] });
+const result = await runtime.run({ domain, task });
+```
+
+## How the SDK adapters add the outer harness
+
+- **Tools:** domain tools are exposed to the SDK (an in-process MCP server for Claude, function tools
+  for OpenAI). Each call goes through the same guards as the native loop.
+- **Built-in tools (Claude):** off by default. Turn on with `builtinTools` / `HARNESS_BUILTIN_TOOLS`.
+  Your policy and approver still decide, through the SDK's `canUseTool`.
+- **Sensors:** run on the final answer. On failure, the adapter continues the same SDK session
+  with the feedback, up to `maxVerifyRetries`.
+- **Budgets:** `maxSteps` → SDK max turns; `maxCostUsd` → Claude's `maxBudgetUsd`; wall clock → abort.
+- **Tracing:** model calls, tool calls, sensors, and results go to `.runs/<runId>/`, so evals and
+  `analyze` compare runtimes fairly.
+
+## Limits of the SDK adapters
+
+- `--resume` works with the native runtime only.
+- On `claude-agent-sdk`, domain tools need a zod object input. For MCP tools, give the MCP server
+  to the SDK directly.
+- Native-only features: model routing (`HARNESS_PLAN_MODEL`), compaction thresholds, budget
+  warnings, `beforeModel` hooks. The SDKs manage those parts themselves.
+
+## Pick a runtime with evals, not opinions
+
+Run the same cases on each runtime and compare pass rate, cost, and steps:
+
+```bash
+npm run eval -- --domain my-job --runtime native --repeat 3
+npm run eval -- --domain my-job --runtime claude-agent-sdk --repeat 3
+```
+
+The harness a model was trained with is not always the best one for your task — measure it.
+
+## Adding a runtime
+
+Implement `AgentRuntime` (`src/runtimes/types.ts`): one `run()` that uses `setupRun`,
+`createToolExecutor`, `checkAnswer`, and `finishRun` from `src/runtimes/common.ts`, then register it
+in `src/runtimes/index.ts`. Good candidates: Google ADK, Mastra, LangGraph, Vercel AI SDK agents.

@@ -1,6 +1,10 @@
 // Public API. Domains and surfaces import from here.
 export * from "./core/types.js";
 export { runAgent, type RunOptions } from "./core/loop.js";
+export { createRuntime, runtimeFromEnv, nativeRuntime, type AgentRuntime, type RuntimeRunOptions, type HarnessToolBridge } from "./runtimes/index.js";
+// SDK runtimes are imported from their own files so the core works without them:
+//   import { claudeAgentSdkRuntime } from "./runtimes/claude-agent-sdk.js";
+//   import { openaiAgentsRuntime } from "./runtimes/openai-agents.js";
 export { ralphLoop, pipeline, type RalphOptions, type PipelineStep, type PipelineState } from "./core/patterns.js";
 
 export { defineTool, ToolRegistry, toSpec } from "./tools/registry.js";

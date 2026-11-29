@@ -11,6 +11,7 @@ import { join, resolve } from "node:path";
 import { z } from "zod";
 import type { DomainConfig, ModelProvider, RunResult } from "../core/types.js";
 import { runAgent, type RunOptions } from "../core/loop.js";
+import type { AgentRuntime } from "../runtimes/types.js";
 import { llmJudge } from "../verify/sensors.js";
 import type { Pricing } from "../providers/index.js";
 
@@ -110,7 +111,10 @@ export function ablate(domain: DomainConfig, without: string[]): DomainConfig {
 
 export async function runEvals(opts: {
   domain: DomainConfig;
-  provider: ModelProvider;
+  /** Runs cases with the native loop. Give this OR runtime. */
+  provider?: ModelProvider;
+  /** Runs cases with any runtime (native, Claude Agent SDK, OpenAI Agents...). */
+  runtime?: AgentRuntime;
   judge?: ModelProvider;
   pricing?: Pricing;
   filter?: string;
@@ -121,6 +125,7 @@ export async function runEvals(opts: {
   quiet?: boolean;
 }): Promise<EvalReport> {
   if (!opts.domain.evalsFile) throw new Error(`Domain "${opts.domain.name}" has no evalsFile`);
+  if (!opts.provider && !opts.runtime) throw new Error("Give runEvals a provider or a runtime");
   let cases = loadCases(opts.domain.evalsFile);
   if (opts.filter) cases = cases.filter((c) => c.id.includes(opts.filter!) || c.tags?.includes(opts.filter!));
   const repeat = Math.max(1, opts.repeat ?? 1);
@@ -132,14 +137,9 @@ export async function runEvals(opts: {
   for (const c of cases) {
     const trials: TrialReport[] = [];
     for (let t = 0; t < repeat; t++) {
-      const result = await runAgent({
-        ...opts.runOptions,
-        provider: opts.provider,
-        domain,
-        task: c.task,
-        pricing: opts.pricing,
-        runsDir: opts.runsDir,
-      });
+      const result = opts.runtime
+        ? await opts.runtime.run({ domain, task: c.task, pricing: opts.pricing, runsDir: opts.runsDir, approver: opts.runOptions?.approver })
+        : await runAgent({ ...opts.runOptions, provider: opts.provider!, domain, task: c.task, pricing: opts.pricing, runsDir: opts.runsDir });
       const failedChecks: string[] = [];
       for (const check of c.checks) {
         if (!(await runCheck(check, result, c.task, opts.judge))) failedChecks.push(describe(check));
@@ -172,7 +172,7 @@ export async function runEvals(opts: {
   const costs = all.map((t) => t.costUsd).filter((c): c is number => c !== undefined);
   const report: EvalReport = {
     domain: opts.domain.name,
-    provider: opts.provider.id,
+    provider: opts.runtime?.id ?? opts.provider!.id,
     createdAt: new Date().toISOString(),
     repeat,
     ablation,

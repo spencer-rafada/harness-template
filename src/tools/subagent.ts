@@ -6,6 +6,7 @@
 import { z } from "zod";
 import type { DomainConfig, ModelProvider, Tool } from "../core/types.js";
 import { runAgent } from "../core/loop.js";
+import type { AgentRuntime } from "../runtimes/types.js";
 import { defineTool } from "./registry.js";
 
 export function subagentTool(opts: {
@@ -14,6 +15,8 @@ export function subagentTool(opts: {
   domain: DomainConfig;
   /** Defaults to the parent's provider. A cheaper model often works well here. */
   provider?: ModelProvider;
+  /** Run the sub-agent on another runtime (e.g. Claude Agent SDK) instead of the native loop. */
+  runtime?: AgentRuntime;
   /** Max nesting. Deep chains become a "telephone game". Default 1. */
   maxDepth?: number;
 }): Tool {
@@ -28,8 +31,10 @@ export function subagentTool(opts: {
         return { isError: true, output: "Sub-agent depth limit reached. Do this step yourself." };
       }
       const provider = opts.provider ?? ctx.provider;
-      if (!provider) return { isError: true, output: "No provider available for the sub-agent." };
-      const result = await runAgent({ provider, domain: opts.domain, task, runsDir: ctx.runsDir, depth, signal: ctx.signal });
+      if (!opts.runtime && !provider) return { isError: true, output: "No provider available for the sub-agent." };
+      const result = opts.runtime
+        ? await opts.runtime.run({ domain: opts.domain, task, runsDir: ctx.runsDir, depth, signal: ctx.signal })
+        : await runAgent({ provider: provider!, domain: opts.domain, task, runsDir: ctx.runsDir, depth, signal: ctx.signal });
       return {
         isError: result.status !== "completed",
         output: JSON.stringify({ status: result.status, answer: result.answer, subRunId: result.runId, reason: result.reason }),

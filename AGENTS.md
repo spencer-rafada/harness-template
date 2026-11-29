@@ -14,13 +14,14 @@ TypeScript, Node 22, ESM.
 - `src/` — core harness, owned by harness-template. Interfaces: `src/core/types.ts`. Loop: `src/core/loop.ts`.
 - `shared/` — this product's tools, sensors, policy, and rules used by every domain.
 - `domains/<name>/` — one agent job: instructions, tools, sensors, skills, evals.
-- Docs: `docs/playbook.md` (start here), `docs/framework.md` (why), `docs/patterns.md` (loop patterns), `docs/new-domain-checklist.md` (how), `docs/product-setup.md` (products).
+- Docs: `docs/playbook.md` (start here), `docs/framework.md` (why), `docs/runtimes.md` (engines), `docs/patterns.md` (loop patterns), `docs/new-domain-checklist.md` (how), `docs/product-setup.md` (products).
 
 ## Rules
 - In a product repo, do not edit `src/`. Change the core in harness-template, then merge.
 - Code used by 2+ domains goes in `shared/`; otherwise keep it in the domain.
 - `src/` and `shared/` must not import from `domains/`.
-- `src/` must not import a provider SDK outside `src/providers/`.
+- `src/` must not import a model or agent SDK outside `src/providers/` and `src/runtimes/<sdk>.ts`.
+- Runtimes share guards through `src/runtimes/common.ts`; don't copy guard logic into an adapter.
 - Imports use `.js` extensions (NodeNext).
 - Tool errors must say how to fix the problem.
 - Keep the system prompt stable: no timestamps or ids in `buildSystemPrompt`.

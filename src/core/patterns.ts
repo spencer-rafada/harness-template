@@ -11,10 +11,15 @@
  */
 import type { DomainConfig, ModelProvider, RunResult } from "./types.js";
 import { runAgent, type RunOptions } from "./loop.js";
+import type { AgentRuntime } from "../runtimes/types.js";
 
 // ---------- Ralph loop ----------
 
-export interface RalphOptions extends Omit<RunOptions, "task" | "resume"> {
+export interface RalphOptions extends Omit<RunOptions, "task" | "resume" | "provider"> {
+  /** Native loop provider. Give this OR runtime. */
+  provider?: ModelProvider;
+  /** Any runtime (Claude Agent SDK, OpenAI Agents...). */
+  runtime?: AgentRuntime;
   /** The same goal is given to every iteration. */
   task: string;
   /** External completion check: tests pass, file exists, criteria met. Code, not the model. */
@@ -36,7 +41,9 @@ export async function ralphLoop(opts: RalphOptions): Promise<RalphResult> {
     const task = carry
       ? `${opts.task}\n\n[Previous iteration ${i - 1} handoff]\n${carry}\n\nContinue from here. Do not redo finished work.`
       : opts.task;
-    const result = await runAgent({ ...opts, task });
+    const result = opts.runtime
+      ? await opts.runtime.run({ ...opts, task })
+      : await runAgent({ ...opts, provider: opts.provider!, task });
     iterations.push(result);
     if (await opts.isDone(result, i)) return { done: true, iterations };
     carry = opts.handoff ? await opts.handoff(result) : `Status: ${result.status}\n${result.answer}\n${result.reason ?? ""}`;
@@ -82,7 +89,9 @@ export interface PipelineResult {
 
 export async function pipeline(opts: {
   steps: PipelineStep[];
-  provider: ModelProvider;
+  /** Native loop provider. Give this OR runtime. */
+  provider?: ModelProvider;
+  runtime?: AgentRuntime;
   initial?: PipelineState;
   runOptions?: Partial<RunOptions>;
 }): Promise<PipelineResult> {
@@ -95,7 +104,9 @@ export async function pipeline(opts: {
     if (step.kind === "code") {
       Object.assign(state, (await step.run(state)) ?? {});
     } else if (step.kind === "agent") {
-      const result = await runAgent({ ...opts.runOptions, provider: opts.provider, domain: step.domain, task: step.task(state) });
+      const result = opts.runtime
+        ? await opts.runtime.run({ ...opts.runOptions, domain: step.domain, task: step.task(state) })
+        : await runAgent({ ...opts.runOptions, provider: opts.provider!, domain: step.domain, task: step.task(state) });
       runs.push(result);
       state[step.output ?? step.name] = result.answer;
       if (result.status !== "completed") {

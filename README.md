@@ -6,7 +6,7 @@ A readable baseline for building **agent harnesses** in TypeScript — one harne
 
 - **Model-agnostic.** Anthropic, OpenAI, or any OpenAI-compatible API (OpenRouter, Ollama, vLLM). Add a provider in one file.
 - **Tool-agnostic.** Your own zod-validated tools, MCP servers, sub-agents, or sandboxed code execution.
-- **Own loop.** No framework hides the agent loop. Every stop condition is explicit.
+- **Pluggable runtimes.** Run the loop with the template's own engine (any model), the **Claude Agent SDK**, or the **OpenAI Agents SDK** — same domains, checks, and evals. See [docs/runtimes.md](docs/runtimes.md).
 - **Guides, sensors, and a steering loop** built in — the framework from Fowler, Anthropic, OpenAI, LangChain, Stripe, Manus, and HumanLayer ([docs/sources.md](docs/sources.md)).
 
 ## Quick start
@@ -28,6 +28,7 @@ npm run improve -- --domain example-stats
 |---|---|
 | `npm run agent -- --domain <d> "<task>"` | One run. Prints the answer, cost, cache hit rate, trace path |
 | `npm run agent -- --domain <d> --resume <runId>` | Continue a run that stopped (budget, error) |
+| `... --runtime native\|claude-agent-sdk\|openai-agents` | Pick the engine for `agent` and `eval` (or set `HARNESS_RUNTIME`) |
 | `npm run eval -- --domain <d> [--repeat N] [--filter tag] [--without sensor:x]` | Eval cases; flaky detection; ablation; regressions vs last run |
 | `npm run analyze -- [--domain <d>] [--last N]` | Failure causes, tool error rates, sensors that never fire |
 | `npm run improve -- --domain <d>` | A model proposes harness changes from traces; you review and apply |
@@ -38,7 +39,8 @@ npm run improve -- --domain example-stats
 
 ```
 src/           CORE — owned by harness-template. Don't edit in product repos.
-  core/        types.ts (all interfaces), loop.ts (the loop), patterns.ts (Ralph loop, pipelines)
+  core/        types.ts (all interfaces), loop.ts (native loop), patterns.ts (Ralph loop, pipelines)
+  runtimes/    native.ts, claude-agent-sdk.ts, openai-agents.ts, common.ts (shared harness guards)
   providers/   anthropic.ts, openai.ts (OpenAI-compatible), mock.ts (tests)
   tools/       registry.ts, mcp.ts, subagent.ts, code-exec.ts (Docker / local sandbox)
   context/     prompt.ts, skills.ts, plan.ts (update_plan), compact.ts (compaction)
@@ -69,10 +71,11 @@ docs/          framework, patterns, checklist, product setup, roadmap, sources
 | | Evals | Repeats, trajectory checks, ablation, totals, regressions, scheduled CI evals |
 | | Steering | `improve` proposals, harness lint, ratchet-and-prune |
 | 4 Scale | Patterns | Ralph loop, pipelines (blueprints), model routing, sub-agents |
+| | Runtimes | Native loop, Claude Agent SDK, OpenAI Agents SDK — compare them on the same evals |
 
 **New here? Start with [docs/playbook.md](docs/playbook.md)** — step by step from a job to a working harness.
 
-Details: [docs/framework.md](docs/framework.md) (why) · [docs/patterns.md](docs/patterns.md) (ReAct, Ralph, feedforward/feedback, self-improvement) · [docs/roadmap.md](docs/roadmap.md) (coverage vs sources).
+Details: [docs/framework.md](docs/framework.md) (why) · [docs/runtimes.md](docs/runtimes.md) (engines) · [docs/patterns.md](docs/patterns.md) (ReAct, Ralph, feedforward/feedback, self-improvement) · [docs/roadmap.md](docs/roadmap.md) (coverage vs sources).
 
 ## Start a product
 
