@@ -54,6 +54,9 @@ export function claudeAgentSdkRuntime(opts: ClaudeAgentSdkOptions = {}): AgentRu
       const execute = createToolExecutor({ setup: s, toolRecords, getStep: () => step, hookCtx, approver: o.approver, signal: o.signal, runsDir: o.runsDir, depth: o.depth });
 
       const names = s.registry.names();
+      const harnessToolNames = names.map((n) => `mcp__${SERVER}__${n}`);
+      // Deny by default, like the native registry: only harness tools and the listed built-ins may run.
+      const permitted = new Set([...harnessToolNames, ...(opts.builtinTools ?? [])]);
       const bridge: HarnessToolBridge = {
         toolNames: names,
         async callTool(name, input) {
@@ -96,7 +99,9 @@ export function claudeAgentSdkRuntime(opts: ClaudeAgentSdkOptions = {}): AgentRu
               systemPrompt: opts.useClaudeCodePrompt ? { type: "preset", preset: "claude_code", append: s.system } : s.system,
               mcpServers: { [SERVER]: server },
               tools: opts.builtinTools ?? [],
-              allowedTools: names.map((n) => `mcp__${SERVER}__${n}`),
+              // Harness tools skip canUseTool (the SDK warns about this); the tool executor applies the
+              // policy instead. Routing them through canUseTool too would ask for approval twice.
+              allowedTools: harnessToolNames,
               settingSources: [],
               // A claude.ai login otherwise loads every org connector into each run. Not strictMcpConfig:
               // Claude Code exits at startup with that flag when a managed-mcp.json is deployed.
@@ -106,8 +111,12 @@ export function claudeAgentSdkRuntime(opts: ClaudeAgentSdkOptions = {}): AgentRu
               abortController: abort,
               ...(opts.cwd ? { cwd: opts.cwd } : {}),
               ...(sessionId ? { resume: sessionId } : {}),
-              // Built-in tools go through the same policy and approver as agent tools.
+              // Built-in tools go through the same policy and approver as agent tools. Anything else is denied.
               canUseTool: async (toolName: string, input: Record<string, unknown>) => {
+                if (!permitted.has(toolName)) {
+                  s.tracer.emit({ type: "policy_denied", step, name: toolName, reason: "not a harness tool" });
+                  return { behavior: "deny" as const, message: `${toolName} is not available to this agent. Use the tools you were given.` };
+                }
                 const decision = s.agent.policy ? await s.agent.policy.check(toolName, input) : { allow: true as const };
                 if (decision.allow === true) return { behavior: "allow" as const, updatedInput: input };
                 if (decision.allow === "ask" && o.approver) {

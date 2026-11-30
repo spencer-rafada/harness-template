@@ -39,7 +39,8 @@ const result = await runtime.run({ agent, task });
 - **Tools:** agent tools are exposed to the SDK (an in-process MCP server for Claude, function tools
   for OpenAI). Each call goes through the same guards as the native loop.
 - **Built-in tools (Claude):** off by default. Turn on with `builtinTools` / `HARNESS_BUILTIN_TOOLS`.
-  Your policy and approver still decide, through the SDK's `canUseTool`.
+  Your policy and approver still decide, through the SDK's `canUseTool`. Any tool that is not a
+  harness tool or a listed built-in is denied, with or without a policy.
 - **MCP servers (Claude):** claude.ai connectors are off (`disableClaudeAiConnectors`). Without it, a
   claude.ai login also loads every connector in your org into each run, which can add hundreds of
   thousands of tokens per call and gives the agent tools you did not choose. The adapter does not use
@@ -54,7 +55,8 @@ const result = await runtime.run({ agent, task });
 
 - `--resume` works with the native runtime only.
 - On `claude-agent-sdk`, agent tools need a zod object input. For MCP tools, give the MCP server
-  to the SDK directly.
+  to the SDK directly and add its tool names to the adapter's allowlist (`permitted`); those calls
+  skip the harness tool executor, so they get no tracing, timeouts, or loop detection.
 - Native-only features: model routing (`HARNESS_PLAN_MODEL`), compaction thresholds, budget
   warnings, `beforeModel` hooks. The SDKs manage those parts themselves.
 
