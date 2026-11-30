@@ -115,6 +115,17 @@ describe("claude-agent-sdk runtime", () => {
     expect((await canUseTool("mcp__claude_ai_Gmail__send_message", { to: "a@example.com" })).behavior).toBe("deny");
     expect((await canUseTool("Bash", { command: "ls" })).behavior).toBe("deny");
     expect((await canUseTool("Read", { file_path: "x" })).behavior).toBe("allow");
+    expect(calls[0].options.permissionMode).toBe("default"); // no classifier approves around canUseTool
+  });
+
+  it("allows a built-in listed by its legacy name under its current name", async () => {
+    const { fn, calls } = fakeClaude(["62.5 (n=8)"]);
+    await claudeAgentSdkRuntime({ queryFn: fn, builtinTools: ["Task"] }).run({
+      agent: agent({ policy: undefined }),
+      task: "x",
+      runsDir: tmp(),
+    });
+    expect((await calls[0].options.canUseTool("Agent", {})).behavior).toBe("allow");
   });
 });
 

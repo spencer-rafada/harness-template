@@ -12,7 +12,7 @@
  * Claude models only. Needs ANTHROPIC_API_KEY (or another auth method the SDK supports).
  */
 import { randomUUID } from "node:crypto";
-import { createSdkMcpServer, query, tool } from "@anthropic-ai/claude-agent-sdk";
+import { createSdkMcpServer, LEGACY_TOOL_NAME_ALIASES, query, tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import type { HookContext, RunStatus, ToolRecord, Usage } from "../core/types.js";
 import { checkAnswer, createToolExecutor, feedbackMessage, finishRun, setupRun, startNotes } from "./common.js";
@@ -56,7 +56,9 @@ export function claudeAgentSdkRuntime(opts: ClaudeAgentSdkOptions = {}): AgentRu
       const names = s.registry.names();
       const harnessToolNames = names.map((n) => `mcp__${SERVER}__${n}`);
       // Deny by default, like the native registry: only harness tools and the listed built-ins may run.
-      const permitted = new Set([...harnessToolNames, ...(opts.builtinTools ?? [])]);
+      // Old built-in names (e.g. "Task") reach canUseTool under their current name ("Agent").
+      const builtins = (opts.builtinTools ?? []).map((n) => LEGACY_TOOL_NAME_ALIASES[n] ?? n);
+      const permitted = new Set([...harnessToolNames, ...builtins]);
       const bridge: HarnessToolBridge = {
         toolNames: names,
         async callTool(name, input) {
@@ -106,6 +108,9 @@ export function claudeAgentSdkRuntime(opts: ClaudeAgentSdkOptions = {}): AgentRu
               // A claude.ai login otherwise loads every org connector into each run. Not strictMcpConfig:
               // Claude Code exits at startup with that flag when a managed-mcp.json is deployed.
               settings: { disableClaudeAiConnectors: true },
+              // Every non-harness call must reach canUseTool. In "auto" mode (the SDK's default where
+              // available) a classifier can approve a call first and skip the policy and the allowlist.
+              permissionMode: "default",
               maxTurns: Math.max(1, s.budgets.maxSteps - step),
               ...(s.budgets.maxCostUsd !== undefined ? { maxBudgetUsd: Math.max(0.01, s.budgets.maxCostUsd - costUsd) } : {}),
               abortController: abort,
