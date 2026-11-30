@@ -40,9 +40,10 @@ const result = await runtime.run({ agent, task });
   for OpenAI). Each call goes through the same guards as the native loop.
 - **Built-in tools (Claude):** off by default. Turn on with `builtinTools` / `HARNESS_BUILTIN_TOOLS`.
   Your policy and approver still decide, through the SDK's `canUseTool`.
-- **MCP servers (Claude):** only the harness's own server loads (`strictMcpConfig`). Without it, a
+- **MCP servers (Claude):** claude.ai connectors are off (`disableClaudeAiConnectors`). Without it, a
   claude.ai login also loads every connector in your org into each run, which can add hundreds of
-  thousands of tokens per call and gives the agent tools you did not choose.
+  thousands of tokens per call and gives the agent tools you did not choose. The adapter does not use
+  `strictMcpConfig`: Claude Code exits at startup with that flag when a `managed-mcp.json` is deployed.
 - **Sensors:** run on the final answer. On failure, the adapter continues the same SDK session
   with the feedback, up to `maxVerifyRetries`.
 - **Budgets:** `maxSteps` → SDK max turns; `maxCostUsd` → Claude's `maxBudgetUsd`; wall clock → abort.

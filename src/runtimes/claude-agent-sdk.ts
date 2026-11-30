@@ -98,8 +98,9 @@ export function claudeAgentSdkRuntime(opts: ClaudeAgentSdkOptions = {}): AgentRu
               tools: opts.builtinTools ?? [],
               allowedTools: names.map((n) => `mcp__${SERVER}__${n}`),
               settingSources: [],
-              // Only the harness's own MCP server. Without this, a claude.ai login pulls in every org connector.
-              strictMcpConfig: true,
+              // A claude.ai login otherwise loads every org connector into each run. Not strictMcpConfig:
+              // Claude Code exits at startup with that flag when a managed-mcp.json is deployed.
+              settings: { disableClaudeAiConnectors: true },
               maxTurns: Math.max(1, s.budgets.maxSteps - step),
               ...(s.budgets.maxCostUsd !== undefined ? { maxBudgetUsd: Math.max(0.01, s.budgets.maxCostUsd - costUsd) } : {}),
               abortController: abort,
