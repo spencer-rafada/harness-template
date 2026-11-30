@@ -103,6 +103,30 @@ describe("claude-agent-sdk runtime", () => {
     expect(decision.behavior).toBe("deny");
     expect(calls[0].options.tools).toEqual(["Bash"]);
   });
+
+  it("denies tools that are not harness tools or listed built-ins, even without a policy", async () => {
+    const { fn, calls } = fakeClaude(["62.5 (n=8)"]);
+    await claudeAgentSdkRuntime({ queryFn: fn, builtinTools: ["Read"] }).run({
+      agent: agent({ policy: undefined }),
+      task: "x",
+      runsDir: tmp(),
+    });
+    const canUseTool = calls[0].options.canUseTool;
+    expect((await canUseTool("mcp__claude_ai_Gmail__send_message", { to: "a@example.com" })).behavior).toBe("deny");
+    expect((await canUseTool("Bash", { command: "ls" })).behavior).toBe("deny");
+    expect((await canUseTool("Read", { file_path: "x" })).behavior).toBe("allow");
+    expect(calls[0].options.permissionMode).toBe("default"); // no classifier approves around canUseTool
+  });
+
+  it("allows a built-in listed by its legacy name under its current name", async () => {
+    const { fn, calls } = fakeClaude(["62.5 (n=8)"]);
+    await claudeAgentSdkRuntime({ queryFn: fn, builtinTools: ["Task"] }).run({
+      agent: agent({ policy: undefined }),
+      task: "x",
+      runsDir: tmp(),
+    });
+    expect((await calls[0].options.canUseTool("Agent", {})).behavior).toBe("allow");
+  });
 });
 
 describe("openai-agents runtime", () => {
