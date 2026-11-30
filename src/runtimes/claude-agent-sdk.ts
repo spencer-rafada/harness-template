@@ -98,6 +98,8 @@ export function claudeAgentSdkRuntime(opts: ClaudeAgentSdkOptions = {}): AgentRu
               tools: opts.builtinTools ?? [],
               allowedTools: names.map((n) => `mcp__${SERVER}__${n}`),
               settingSources: [],
+              // Only the harness's own MCP server. Without this, a claude.ai login pulls in every org connector.
+              strictMcpConfig: true,
               maxTurns: Math.max(1, s.budgets.maxSteps - step),
               ...(s.budgets.maxCostUsd !== undefined ? { maxBudgetUsd: Math.max(0.01, s.budgets.maxCostUsd - costUsd) } : {}),
               abortController: abort,

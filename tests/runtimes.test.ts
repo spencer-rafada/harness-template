@@ -73,6 +73,7 @@ describe("claude-agent-sdk runtime", () => {
     expect(opts.allowedTools).toContain("mcp__harness__get_stat");
     expect(typeof opts.systemPrompt).toBe("string");
     expect(opts.settingSources).toEqual([]);
+    expect(opts.strictMcpConfig).toBe(true); // no claude.ai connectors or other MCP configs
 
     expect(r.toolRecords.find((t) => t.name === "send_report")!.output).toContain("did not approve");
     expect(calls[1].options.resume).toBe("sess-1");
