@@ -8,6 +8,7 @@
  *   HARNESS_PRICE_INPUT_PER_MTOK, HARNESS_PRICE_OUTPUT_PER_MTOK   native needs both for a cost cap
  *   HARNESS_MAX_QUESTIONS_PER_WEEK   ceiling for the cap in a request's weeklyBudget
  *   HARNESS_MAX_CONCURRENT_RUNS, HARNESS_MAX_REQUESTS_PER_MINUTE   HTTP server only, per API key
+ *   HARNESS_KEEP_RUNS_DAYS     HTTP server only: deletes run folders older than this many days. Blank = keep all
  *   HARNESS_LOG=json           structured logs to stdout
  *   HARNESS_OTEL=1             OpenTelemetry spans (configure the OTel SDK in your process)
  */
@@ -81,6 +82,11 @@ export function httpLimitsFromEnv(env: NodeJS.ProcessEnv = process.env) {
     maxConcurrentRunsPerKey: limitSetting("HARNESS_MAX_CONCURRENT_RUNS", env.HARNESS_MAX_CONCURRENT_RUNS, isWholeFromOne, rule(3)) ?? 3,
     maxRequestsPerMinutePerKey: limitSetting("HARNESS_MAX_REQUESTS_PER_MINUTE", env.HARNESS_MAX_REQUESTS_PER_MINUTE, isWholeFromOne, rule(60)) ?? 60,
   };
+}
+
+/** How many days the HTTP server keeps a run folder. Blank = undefined: keep every folder. Call it after `createManagerFromEnv`, which loads `.env`. */
+export function keepRunsDaysFromEnv(env: NodeJS.ProcessEnv = process.env): number | undefined {
+  return limitSetting("HARNESS_KEEP_RUNS_DAYS", env.HARNESS_KEEP_RUNS_DAYS, isWholeFromOne, "a whole number of 1 or more, or blank to keep every run");
 }
 
 /** Blank = no server cap. Digits only; 0 is allowed. */

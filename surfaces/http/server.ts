@@ -4,7 +4,8 @@
  *   PORT=8787
  */
 import { serve } from "@hono/node-server";
-import { createManagerFromEnv, httpLimitsFromEnv } from "../core/setup.js";
+import { startRunCleanup } from "../../src/state/run-cleanup.js";
+import { createManagerFromEnv, httpLimitsFromEnv, keepRunsDaysFromEnv } from "../core/setup.js";
 import { createHttpApp } from "./app.js";
 
 const manager = await createManagerFromEnv();
@@ -23,5 +24,7 @@ const app = createHttpApp(manager, {
 });
 
 const port = Number(process.env.PORT ?? 8787);
-serve({ fetch: app.fetch, port });
+const days = keepRunsDaysFromEnv();
+// Starts once the port is bound: a second server on the same port knows no runs, and must fail before it deletes one.
+serve({ fetch: app.fetch, port }, () => startRunCleanup({ runsDir: manager.runsDir, days, going: () => manager.going() }));
 console.log(`[http] listening on http://localhost:${port}  agents: ${manager.listAgents().map((a) => a.name).join(", ")}`);
