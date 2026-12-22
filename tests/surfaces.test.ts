@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -195,6 +195,91 @@ describe("HTTP surface", () => {
     expect((await post()).status).toBe(429);
     const other = await app.request(`/v1/runs/${first.runId}`, { headers: { authorization: "Bearer other-key" } });
     expect(other.status).toBe(404);
+  });
+
+  describe("identifies each caller by a hash of the full key", () => {
+    // Two keys that differ only at the end.
+    const one = "sample-key-one";
+    const two = "sample-key-two";
+    const apiKeys = [one, two];
+    const as = (key: string) => ({ authorization: `Bearer ${key}`, "content-type": "application/json" });
+    const startRun = (app: ReturnType<typeof createHttpApp>, key: string, wait = false) =>
+      app.request("/v1/runs", { method: "POST", headers: as(key), body: JSON.stringify({ agent: "support", task: "Refund A1", wait }) });
+    const expectUnknownRun = async (res: Response) => {
+      expect(res.status).toBe(404);
+      expect(await res.json()).toEqual({ error: "Unknown run" });
+    };
+
+    it("counts requests per minute per full key", async () => {
+      const app = createHttpApp(manager([]), { apiKeys, maxRequestsPerMinutePerKey: 1 });
+      const list = async (key: string) => (await app.request("/v1/agents", { headers: as(key) })).status;
+      expect(await list(one)).toBe(200);
+      expect(await list(one)).toBe(429);
+      expect(await list(two)).toBe(200);
+      expect(await list(two)).toBe(429);
+    });
+
+    it("counts runs in progress per full key", async () => {
+      const m = manager([], { runtimeFor: () => ({ id: "slow", run: () => new Promise(() => {}) }) });
+      const app = createHttpApp(m, { apiKeys, maxConcurrentRunsPerKey: 1 });
+      expect((await startRun(app, one)).status).toBe(202);
+      expect((await startRun(app, one)).status).toBe(429);
+      expect((await startRun(app, two)).status).toBe(202);
+      expect((await startRun(app, two)).status).toBe(429);
+    });
+
+    it("GET run answers only the key that started it", async () => {
+      const app = createHttpApp(manager([{ text: "All good." }]), { apiKeys });
+      const { runId } = await (await startRun(app, one, true)).json();
+      await expectUnknownRun(await app.request(`/v1/runs/${runId}`, { headers: as(two) }));
+      const own = await app.request(`/v1/runs/${runId}`, { headers: as(one) });
+      expect(own.status).toBe(200);
+      expect((await own.json()).result.answer).toBe("All good.");
+    });
+
+    it("GET events answers only the key that started the run", async () => {
+      const app = createHttpApp(manager([{ text: "All good." }]), { apiKeys });
+      const { runId } = await (await startRun(app, one, true)).json();
+      await expectUnknownRun(await app.request(`/v1/runs/${runId}/events`, { headers: as(two) }));
+      const own = await app.request(`/v1/runs/${runId}/events`, { headers: as(one) });
+      expect(own.status).toBe(200);
+      expect(await own.text()).toContain("event: run_finished");
+    });
+
+    it("POST approvals answers only the key that started the run", async () => {
+      const m = manager(refundScript);
+      const app = createHttpApp(m, { apiKeys });
+      const { runId } = await (await startRun(app, one)).json();
+      await vi.waitFor(() => expect(m.get(runId)!.pendingApprovals).toHaveLength(1));
+      const { approvalId } = m.get(runId)!.pendingApprovals[0]!;
+      const approve = (key: string) =>
+        app.request(`/v1/runs/${runId}/approvals/${approvalId}`, { method: "POST", headers: as(key), body: JSON.stringify({ approved: true }) });
+      await expectUnknownRun(await approve(two));
+      expect(m.get(runId)!.pendingApprovals).toHaveLength(1);
+      expect((await approve(one)).status).toBe(200);
+      await vi.waitFor(() => expect(m.get(runId)!.status).toBe("completed"));
+      expect(m.get(runId)!.result!.toolRecords[0]!.output).toBe("refunded A1");
+    });
+
+    it("keeps the key out of the run record's user", async () => {
+      const m = manager([{ text: "All good." }]);
+      const { runId } = await (await startRun(createHttpApp(m, { apiKeys }), one, true)).json();
+      const user = m.get(runId)!.user!;
+      // Shorter pieces could match the prefix or the hex by chance.
+      const pieces = Array.from({ length: one.length - 3 }, (_, i) => one.slice(i, i + 4));
+      expect(pieces.filter((piece) => user.includes(piece))).toEqual([]);
+      expect(user).toMatch(/^key:[0-9a-f]{64}$/);
+    });
+
+    it("answers 401 to a key that isn't on the list", async () => {
+      const app = createHttpApp(manager([]), { apiKeys });
+      expect((await app.request("/v1/agents", { headers: as("sample-key-six") })).status).toBe(401);
+    });
+
+    it("answers 503 with no keys configured unless allowNoAuth is on", async () => {
+      expect((await createHttpApp(manager([]), { apiKeys: [] }).request("/v1/agents")).status).toBe(503);
+      expect((await createHttpApp(manager([]), { apiKeys: [], allowNoAuth: true }).request("/v1/agents")).status).toBe(200);
+    });
   });
 });
 

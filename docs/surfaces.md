@@ -51,6 +51,7 @@ curl -X POST ... -d '{"approved":true}' localhost:8787/v1/runs/<runId>/approvals
 
 Built in: API keys, rate limit per key, max concurrent runs per key, max task length,
 callers only see their own runs, and server-side budget caps a request can lower but not raise.
+The API names each caller by a SHA-256 hash of its full API key, so run records don't hold the key.
 The app is Hono, so it also runs on Bun, Deno, Cloudflare Workers, or inside a Next.js route.
 
 ### Structured output
