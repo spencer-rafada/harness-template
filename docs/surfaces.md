@@ -148,7 +148,8 @@ Only the requester (or `DISCORD_APPROVER_ROLE`) can approve.
 
 The `HARNESS_MAX_*` settings in this table are checked at startup: a bad value stops it with an error
 naming the setting. Cost takes a number above 0. Steps, concurrent runs and requests per minute take a
-whole number of 1 or more. Blank means the default. Only the HTTP server reads the last two.
+whole number of 1 or more. Blank means the default. Only the HTTP server
+reads the limits on concurrent runs and requests per minute.
 
 ## Observability in production
 
