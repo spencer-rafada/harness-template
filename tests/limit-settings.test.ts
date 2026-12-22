@@ -171,15 +171,19 @@ describe.concurrent("HTTP server startup", { timeout: 60_000 }, () => {
     let stderr = "";
     child.stderr!.on("data", (d) => (stderr += d));
     const closed = once(child, "close");
-    const listening = new Promise<void>((resolve) => {
+    const listening = new Promise<number>((resolve) => {
       let out = "";
-      child.stdout!.on("data", (d) => (out += d).includes("listening on") && resolve());
+      child.stdout!.on("data", (d) => {
+        const port = /listening on http:\/\/localhost:(\d+) /.exec((out += d))?.[1];
+        if (port) resolve(Number(port));
+      });
     });
-    await Promise.race([closed, listening]);
+    const port = await Promise.race([closed.then(() => 0), listening]);
     return {
       code: child.exitCode,
+      /** The port it got (PORT is 0 unless a test sets it), or 0 if it exited. */
+      port,
       stderr,
-      closed,
       stop: async () => {
         child.kill("SIGKILL");
         await closed;
@@ -219,11 +223,10 @@ describe.concurrent("HTTP server startup", { timeout: 60_000 }, () => {
     ["the limit that is set", "2", 2],
     ["60 when it is blank", "", 60],
   ])("answers 429 after %s", async (_, value, limit) => {
-    const port = await freePort();
-    const server = await start({ [REQUESTS]: value, PORT: String(port) });
+    const server = await start({ [REQUESTS]: value });
     try {
       const statuses: number[] = [];
-      for (let i = 0; i <= limit; i++) statuses.push((await fetch(`http://127.0.0.1:${port}/v1/agents`)).status);
+      for (let i = 0; i <= limit; i++) statuses.push((await fetch(`http://127.0.0.1:${server.port}/v1/agents`)).status);
       expect(statuses).toEqual([...Array(limit).fill(200), 429]);
     } finally {
       await server.stop();
@@ -248,13 +251,11 @@ describe.concurrent("HTTP server startup", { timeout: 60_000 }, () => {
       ["keeps it when the setting is unset", undefined, true],
     ])("%s", async (_, value, stays) => {
       const { dir, run } = oldRun();
-      const port = await freePort();
-      const server = await start({ [KEEP_DAYS]: value, PORT: String(port) }, dir);
+      const server = await start({ [KEEP_DAYS]: value }, dir);
       try {
-        // The first check starts when the port is bound, before the server can answer.
-        await vi.waitFor(async () => expect((await fetch(`http://127.0.0.1:${port}/health`)).status).toBe(200), 10_000);
-        if (stays) expect(existsSync(run)).toBe(true);
-        else await vi.waitFor(() => expect(existsSync(run)).toBe(false), 10_000);
+        expect((await fetch(`http://127.0.0.1:${server.port}/health`)).status).toBe(200);
+        // The server says it is listening after it has handled the first folder.
+        expect(existsSync(run)).toBe(stays);
       } finally {
         await server.stop();
         rmSync(dir, { recursive: true, force: true });
@@ -267,8 +268,9 @@ describe.concurrent("HTTP server startup", { timeout: 60_000 }, () => {
       await once(other, "listening");
       try {
         const server = await start({ [KEEP_DAYS]: "30", PORT: String((other.address() as AddressInfo).port) }, dir);
-        const [code] = await server.closed;
-        expect(code).not.toBe(0);
+        await server.stop();
+        expect(server.code).toBe(1);
+        expect(server.stderr).toContain("EADDRINUSE");
         expect(existsSync(run)).toBe(true);
       } finally {
         other.close();
@@ -277,12 +279,3 @@ describe.concurrent("HTTP server startup", { timeout: 60_000 }, () => {
     });
   });
 });
-
-async function freePort(): Promise<number> {
-  const probe = createServer().listen(0);
-  await once(probe, "listening");
-  const { port } = probe.address() as AddressInfo;
-  probe.close();
-  await once(probe, "close");
-  return port;
-}

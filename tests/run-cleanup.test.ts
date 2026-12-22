@@ -49,6 +49,11 @@ function age(path: string, at: Date) {
   utimesSync(path, at, at);
 }
 
+/** Lets a check that has started finish: it takes one turn per folder. */
+async function settle() {
+  for (let i = 0; i < 50; i++) await new Promise((resolve) => setImmediate(resolve));
+}
+
 const options = (over: Partial<RunCleanupOptions> = {}): RunCleanupOptions => ({ runsDir, days: 30, going: () => [], now: () => NOW, ...over });
 const clean = (over?: Partial<RunCleanupOptions>) => deleteOldRuns(options(over));
 
@@ -178,21 +183,29 @@ describe("runs that are still going", () => {
     sensors: [],
     policy: askFor([{ tool: "pay", reason: "Moves money" }]),
   };
-  const managerWith = (runtime: AgentRuntime) => new RunManager({ agents: { clerk: agent }, runtimeFor: () => runtime, runsDir });
+  const managerWith = (runtime: AgentRuntime) => new RunManager({ agents: { clerk: agent }, runtimeFor: () => runtime, runsDir, now: () => clock });
+  let clock = NOW;
+  /** One check, started the way the server starts it. */
+  const check = async (m: RunManager) => {
+    const stop = m.startCleanup(30);
+    await settle();
+    stop();
+  };
 
   it("keeps a run waiting for an approval, and deletes the same folder once it has ended", async () => {
+    clock = NOW;
     const m = managerWith(nativeRuntime(new MockProvider([{ toolCalls: [{ name: "pay", input: {} }] }, { text: "Done." }])));
     const { runId, done } = await m.start({ agent: "clerk", task: "Pay order 1" });
     const dir = join(runsDir, runId);
     await vi.waitFor(() => expect(m.get(runId)!.pendingApprovals).toHaveLength(1));
     age(dir, daysAgo(31));
-    await clean({ going: () => m.going() });
+    await check(m);
     expect(existsSync(join(dir, "trace.jsonl"))).toBe(true);
 
     m.resolveApproval(runId, m.get(runId)!.pendingApprovals[0]!.approvalId, true);
     expect((await done).status).toBe("completed");
     age(dir, daysAgo(31));
-    await clean({ going: () => m.going() });
+    await check(m);
     expect(existsSync(dir)).toBe(false);
   });
 
@@ -209,14 +222,14 @@ describe("runs that are still going", () => {
     age(since, new Date(startedAt.getTime() + 1000));
     const before = run(B, 0);
     age(before, new Date(startedAt.getTime() - 1000));
-    const later = () => new Date(startedAt.getTime() + 40 * DAY);
+    clock = new Date(startedAt.getTime() + 40 * DAY);
 
-    await clean({ going: () => m.going(), now: later });
+    await check(m);
     expect([going, since, before].map((p) => existsSync(p))).toEqual([true, true, false]);
 
     release();
     await done;
-    await clean({ going: () => m.going(), now: later });
+    await check(m);
     expect(readdirSync(runsDir)).toEqual([]);
   });
 });
@@ -275,8 +288,6 @@ describe("failures", () => {
 
 describe("startRunCleanup", () => {
   const useFakeTimers = () => vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
-  /** Lets a check that has started finish. */
-  const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
   it("checks at start and every 24 hours until stopped", async () => {
     useFakeTimers();

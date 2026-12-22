@@ -15,6 +15,7 @@ import { DEFAULT_BUDGETS, type AgentConfig, type ApprovalRequest, type Approver,
 import type { Pricing } from "../../src/providers/index.js";
 import { costCapProblem } from "../../src/runtimes/index.js";
 import type { AgentRuntime } from "../../src/runtimes/types.js";
+import { startRunCleanup } from "../../src/state/run-cleanup.js";
 import { newRunId } from "../../src/state/run-store.js";
 import { WeeklyBudgetStore, type Admission, type WeeklyBudget, type WeeklyCount } from "../../src/state/weekly-budget.js";
 
@@ -54,7 +55,7 @@ export interface RunManagerOptions {
   pricing?: Pricing;
   /** Ceiling for the cap in a request's weekly budget. Unset = the request's cap applies as is. */
   maxQuestionsPerWeek?: number;
-  /** Clock for the weekly budget (tests). */
+  /** Clock for the weekly budget and the cleanup of run folders (tests). */
   now?: () => Date;
   /** Unanswered approvals are rejected after this long. Default 10 minutes. */
   approvalTimeoutMs?: number;
@@ -84,14 +85,15 @@ export class RunManager {
     return this.runs.get(runId);
   }
 
-  /** Where the run folders are. */
-  get runsDir(): string {
-    return this.opts.runsDir ?? ".runs";
-  }
-
-  /** Every run that hasn't ended, including one waiting for an approval. */
-  going(): RunRecord[] {
-    return [...this.runs.values()].filter((r) => r.status === "running");
+  /** Deletes run folders older than `days` now and every 24 hours, but none of a run that hasn't ended. Unset = never. Returns a stop function. */
+  startCleanup(days: number | undefined): () => void {
+    return startRunCleanup({
+      runsDir: this.opts.runsDir ?? ".runs",
+      days,
+      // Includes runs waiting for an approval.
+      going: () => [...this.runs.values()].filter((r) => r.status === "running"),
+      now: () => this.now(),
+    });
   }
 
   async start(req: {
