@@ -111,4 +111,4 @@ Then follow [docs/new-agent-checklist.md](docs/new-agent-checklist.md). Short ve
 
 ## Adding a provider
 
-Implement `ModelProvider` (`src/core/types.ts`) — one `complete()` method that maps neutral messages to the provider's API — and register it in `src/providers/index.ts`.
+Implement `ModelProvider` (`src/core/types.ts`) — one `complete()` method that maps neutral messages to the provider's API and passes `req.signal` to its client — and register it in `src/providers/index.ts`.

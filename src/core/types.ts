@@ -31,6 +31,11 @@ export interface CompletionRequest {
   messages: Message[];
   tools: ToolSpec[];
   maxTokens: number;
+  /**
+   * Fires when the run's time is up or its caller aborts. Pass it to the client, so the request
+   * stops too. The run doesn't wait for a provider that ignores it.
+   */
+  signal?: AbortSignal;
 }
 
 export interface Usage {

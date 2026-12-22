@@ -66,7 +66,7 @@ export class AnthropicProvider implements ModelProvider {
         input_schema: t.inputSchema as Anthropic.Tool.InputSchema,
       })),
       messages,
-    });
+    }, { signal: req.signal });
 
     const content: Array<TextPart | ToolCallPart> = [];
     for (const block of res.content) {

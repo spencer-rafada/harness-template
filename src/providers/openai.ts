@@ -82,7 +82,7 @@ export class OpenAIProvider implements ModelProvider {
             })),
           }
         : {}),
-    });
+    }, { signal: req.signal });
 
     const choice = res.choices[0];
     if (!choice) throw new Error("Provider returned no choices");

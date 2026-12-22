@@ -159,8 +159,8 @@ the agent (`budgets` in its config), the request (`budgets.maxCostUsd`, `maxStep
 the server. When neither the agent nor the request sets steps or time, the template's default (25 steps,
 5 minutes) applies, and the server's value can only lower it. There is no default cost limit.
 
-**Time limit:** `native` checks it before each step's model call, not during one. `claude-agent-sdk` and
-`openai-agents` signal the SDK to stop when a timer reaches it.
+**Time limit:** `native` checks it before each step's model call and stops a call that is still running
+when it is reached. `claude-agent-sdk` and `openai-agents` signal the SDK to stop when a timer reaches it.
 
 **Cost cap:** `native` enforces it when both prices are set to numbers above 0. `claude-agent-sdk`
 enforces it without prices. `openai-agents` doesn't enforce one.

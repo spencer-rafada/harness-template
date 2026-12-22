@@ -8,7 +8,9 @@ import { join } from "node:path";
 
 export type TraceEvent =
   | { type: "run_start"; agent: string; provider: string; task: string; resumed?: boolean; depth?: number }
-  | { type: "model_call"; step: number; provider: string; latencyMs: number; inputTokens: number; outputTokens: number; cachedInputTokens?: number; stopReason: string; text?: string }
+  | { type: "model_call"; step: number; provider: string; latencyMs: number; inputTokens: number; outputTokens: number; cachedInputTokens?: number; stopReason: string; text?: string; cutOff?: undefined }
+  /** A call stopped before it answered. It has no token counts: the provider never sent them, so they are unknown, not 0. */
+  | { type: "model_call"; step: number; provider: string; latencyMs: number; cutOff: true }
   | { type: "tool_call"; step: number; name: string; input: unknown; isError: boolean; latencyMs: number; outputPreview: string; offloaded: boolean; timedOut?: boolean }
   | { type: "policy_denied"; step: number; name: string; reason: string }
   | { type: "approval"; step: number; name: string; approved: boolean; reason: string }
@@ -45,6 +47,7 @@ export function createTracer(
 function format(e: TraceEvent): string {
   switch (e.type) {
     case "model_call":
+      if (e.cutOff) return `  [step ${e.step}] model ${e.latencyMs}ms cut off, tokens unknown`;
       return `  [step ${e.step}] model ${e.latencyMs}ms in=${e.inputTokens} out=${e.outputTokens} cached=${e.cachedInputTokens ?? 0} (${e.stopReason})`;
     case "tool_call":
       return `  [step ${e.step}] tool ${e.name} ${e.isError ? (e.timedOut ? "TIMEOUT" : "ERROR") : "ok"} ${e.latencyMs}ms${e.offloaded ? " (offloaded)" : ""}`;

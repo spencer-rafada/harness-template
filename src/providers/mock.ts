@@ -25,7 +25,7 @@ export class MockProvider implements ModelProvider {
   ) {}
 
   async complete(req: CompletionRequest): Promise<CompletionResponse> {
-    this.requests.push(structuredClone(req));
+    this.requests.push(structuredClone({ ...req, signal: undefined }));
     const turn =
       typeof this.script === "function"
         ? this.script(req, this.i)
