@@ -141,7 +141,7 @@ Only the requester (or `DISCORD_APPROVER_ROLE`) can approve.
 | `HARNESS_MAX_COST_PER_RUN_USD` | — | Cap per run (needs prices set) |
 | `HARNESS_MAX_STEPS_PER_RUN` | — | Cap per run |
 | `HARNESS_MAX_QUESTIONS_PER_WEEK` | — | Ceiling for `weeklyBudget.cap`. Startup fails if it isn't a whole number |
-| `HARNESS_MAX_CONCURRENT_RUNS` | 3 | Per API key |
+| `HARNESS_MAX_CONCURRENT_RUNS` | 3 | Per API key. A run counts from its request until it ends; a start that fails gives its place back |
 | `HARNESS_MAX_REQUESTS_PER_MINUTE` | 60 | Per API key |
 | `HARNESS_LOG=json` | off | Structured JSON logs to stdout |
 | `HARNESS_OTEL=1` | off | OpenTelemetry spans (set up the OTel SDK + exporter in your process) |
