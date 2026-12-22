@@ -183,6 +183,37 @@ describe("HTTP surface", () => {
     });
   });
 
+  describe("cost cap per run", () => {
+    const lookup = defineTool({
+      name: "lookup",
+      description: "Looks up one record by its id.",
+      input: z.object({ id: z.string() }),
+      readOnly: true,
+      async run({ id }) {
+        return `record ${id}`;
+      },
+    });
+    const reader: AgentConfig = { name: "reader", instructions: "Look things up.", tools: [lookup], sensors: [] };
+    // Made-up prices. MockProvider reports 100 input and 20 output tokens a call, so each call costs $0.12.
+    const pricing = { inputPerMTok: 1000, outputPerMTok: 1000 };
+    const threeCalls = () =>
+      new MockProvider([{ toolCalls: [{ name: "lookup", input: { id: "a" } }] }, { toolCalls: [{ name: "lookup", input: { id: "b" } }] }, { text: "Done." }]);
+    const post = async (extra: Partial<RunManagerOptions>, body: object = {}) => {
+      const app = createHttpApp(manager([], { agents: { reader }, ...extra }), { apiKeys: ["secret-key"] });
+      const res = await app.request("/v1/runs", { method: "POST", headers: auth, body: JSON.stringify({ agent: "reader", task: "Look up a and b", wait: true, ...body }) });
+      return { httpStatus: res.status, body: await res.json() };
+    };
+
+    it("a native run stops at a request's cap and reports its cost", async () => {
+      const provider = threeCalls();
+      const { httpStatus, body } = await post({ pricing, runtimeFor: () => nativeRuntime(provider) }, { budgets: { maxCostUsd: 0.2 } });
+      expect(httpStatus).toBe(200);
+      expect(body.result).toMatchObject({ status: "budget_exceeded", steps: 2, reason: expect.stringContaining("max cost ($0.2)") });
+      expect(body.result.costUsd).toBeCloseTo(0.24);
+      expect(provider.requests).toHaveLength(2);
+    });
+  });
+
   it("limits concurrent runs per key and hides other callers' runs", async () => {
     const slow = new RunManager({
       agents: { support },
