@@ -12,7 +12,21 @@ export { connectMcp, type McpServerConfig } from "./tools/mcp.js";
 export { subagentTool } from "./tools/subagent.js";
 export { codeExecTool, DockerSandbox, LocalProcessSandbox, type Sandbox, type ExecResult } from "./tools/code-exec.js";
 
-export { requirePattern, answerLength, groundedNumbers, llmJudge, extractNumbers, type JudgeExample } from "./verify/sensors.js";
+export {
+  requirePattern,
+  answerLength,
+  groundedNumbers,
+  groundedClaims,
+  fillClaims,
+  llmJudge,
+  extractNumbers,
+  type JudgeExample,
+  type GroundedClaimsOptions,
+  type CountRun,
+  type ClaimFill,
+  type ClaimRefusal,
+  type FilledClaims,
+} from "./verify/sensors.js";
 export { allowList, denyPatterns, askFor, combine, DESTRUCTIVE } from "./verify/policy.js";
 export { cliApprover, staticApprover } from "./verify/approvals.js";
 
