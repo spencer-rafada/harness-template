@@ -208,7 +208,8 @@ export function feedbackMessage(failures: string[]): string {
 
 /**
  * Every run ends here, once. Runs onFinish when the run would complete, then writes the result.
- * A hook that throws, or returns an output that isn't JSON, is handled here because the runtimes call this outside their own try/catch.
+ * A hook that throws, or returns an output that isn't JSON, is handled here because the runtimes
+ * call this outside their own try/catch.
  */
 export async function finishRun(
   s: RunSetup,

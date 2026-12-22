@@ -236,7 +236,7 @@ async function runCustomCheck(check: CustomCheck, result: RunResult, c: EvalCase
   try {
     const r = await agent.evalChecks![check.name]!({ caseId: c.id, task: c.task, result });
     if (r?.pass === true) return undefined;
-    return r?.feedback ?? "failed without saying why. Return { pass, feedback } from the check";
+    return r?.feedback || "failed without saying why. Return { pass, feedback } from the check";
   } catch (err) {
     const run = `status ${result.status}${result.reason ? `, ${result.reason}` : ""}`;
     return `the check threw: ${err instanceof Error ? err.message : err}. Fix the check, or the run it scored (${run})`;

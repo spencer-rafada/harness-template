@@ -81,8 +81,11 @@ describe("custom eval checks", () => {
     expect(trial.failedChecks[0]).toMatch(/^custom:marks: the check threw: no pool.*Fix/);
   });
 
-  it("fails when the check returns nothing", async () => {
-    const { trial } = await evalCounts({ check: (() => undefined) as unknown as EvalCheck });
+  it.each([
+    ["nothing", undefined],
+    ["a fail with blank feedback", { pass: false, feedback: "" }],
+  ])("fails when the check returns %s", async (_name, returned) => {
+    const { trial } = await evalCounts({ check: (() => returned) as unknown as EvalCheck });
     expect(trial.pass).toBe(false);
     expect(trial.failedChecks[0]).toContain("Return { pass, feedback }");
   });
