@@ -103,7 +103,7 @@ npm run analyze -- --agent <job>
 
 | Symptom in traces | Fix |
 |---|---|
-| Made-up numbers or facts | `groundedNumbers` / a grounding sensor; better data tool |
+| Made-up numbers or facts | `groundedNumbers` / a grounding sensor; `groundedClaims` + `fillClaims` so code writes every number; better data tool |
 | Same tool called again and again | Better tool output or error message; check `maxCallsPerTool` |
 | Says "done" too early | A sensor for the missing part; `beforeFinish` hook; `planning: "required"` |
 | Ignores a convention | One line in `instructions.md` (only after it happens twice) |

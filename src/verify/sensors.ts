@@ -56,24 +56,147 @@ export function groundedNumbers(opts: { ignoreBelow?: number } = {}): Sensor {
   };
 }
 
-/** STUB */
-export interface CountRun { matched: string[]; sample: string[] }
-export interface ClaimFill { id: string; count: unknown; matched: string[]; sample: string[]; text: string }
-export interface ClaimRefusal { id: string; reason: string }
-export interface FilledClaims { text: string; fills: ClaimFill[]; refused: ClaimRefusal[]; removed: string[]; counted: boolean }
+/** What running one count over the whole pool gives: the ids it matched, out of the ids it looked at. */
+export interface CountRun {
+  matched: string[];
+  sample: string[];
+}
+
+/** A placeholder the sensor filled: the count object, its run, and the text put in its place. */
+export interface ClaimFill extends CountRun {
+  id: string;
+  count: unknown;
+  text: string;
+}
+
+/** A placeholder the sensor would not fill, and why. */
+export interface ClaimRefusal {
+  id: string;
+  reason: string;
+}
+
+export interface FilledClaims {
+  /** The answer with placeholders filled and every sentence holding an unfilled number removed. */
+  text: string;
+  fills: ClaimFill[];
+  refused: ClaimRefusal[];
+  /** Removed sentences, as the model wrote them. */
+  removed: string[];
+  /** True when at least one placeholder was filled. False means no number in the answer was counted. */
+  counted: boolean;
+}
+
 export interface GroundedClaimsOptions<C = unknown> {
+  /** Runs a count object over the whole pool. The tool's own output is never used. */
   run: (count: C) => CountRun | Promise<CountRun>;
+  /** The agent's "already decided" rule: a reason to refuse the count, or null to run it. */
   decided?: (count: C) => string | null | undefined | Promise<string | null | undefined>;
+  /** Name of the tool the model sends count objects to. Default "count". */
   tool?: string;
+  /**
+   * Finds the count objects behind the placeholders. Default: the input of every successful call
+   * to `tool` whose input has a string `id`; a later call with the same id wins.
+   */
   bind?: (toolRecords: ToolRecord[]) => { id: string; count: C }[];
-  format?: (fill: CountRun) => string;
+  /** Text put in place of a placeholder. Default "N of M". */
+  format?: (run: CountRun) => string;
+  /** Whether a sentence (with its filled placeholders taken out) still holds a number. Default: any digit-number. */
   hasNumber?: (sentence: string) => boolean;
 }
-export async function fillClaims<C>(answer: string, _toolRecords: ToolRecord[], _opts: GroundedClaimsOptions<C>): Promise<FilledClaims> {
-  return { text: answer, fills: [], refused: [], removed: [], counted: false };
+
+const PLACEHOLDER = /\{([A-Za-z][\w-]*)\}/g;
+const LIST_MARKER = /^\s*(?:[-*\u2022]|\d+[.)])\s+/;
+
+function defaultBind<C>(tool: string) {
+  return (toolRecords: ToolRecord[]): { id: string; count: C }[] =>
+    toolRecords.flatMap((r) => {
+      const id = (r.input as { id?: unknown } | null)?.id;
+      return r.name === tool && !r.isError && typeof id === "string" ? [{ id, count: r.input as C }] : [];
+    });
 }
-export function groundedClaims<C>(_opts: GroundedClaimsOptions<C>): Sensor {
-  return { name: "grounded_claims", kind: "computational", async check() { return { pass: true }; } };
+
+/**
+ * Grounded claims: the model writes each number as a placeholder ("it worked in {c1}") bound to a
+ * count object it sent to the count tool. This runs every bound count with the agent's `run`,
+ * refuses a count the agent's `decided` rule rejects (or whose run throws or looks at no items),
+ * puts "N of M" in each filled placeholder, and removes every sentence that still holds a number
+ * or a placeholder it didn't fill. Pure: returns the new text; nothing is sent anywhere.
+ */
+export async function fillClaims<C>(answer: string, toolRecords: ToolRecord[], opts: GroundedClaimsOptions<C>): Promise<FilledClaims> {
+  const format = opts.format ?? ((r: CountRun) => `${r.matched.length} of ${r.sample.length}`);
+  const hasNumber = opts.hasNumber ?? ((s: string) => extractNumbers(s).length > 0);
+  const bound = new Map((opts.bind ?? defaultBind<C>(opts.tool ?? "count"))(toolRecords).map((b) => [b.id, b.count]));
+
+  const fills = new Map<string, ClaimFill>();
+  const refused: ClaimRefusal[] = [];
+  for (const id of new Set([...answer.matchAll(PLACEHOLDER)].map((m) => m[1]!))) {
+    if (!bound.has(id)) {
+      refused.push({ id, reason: `no count was sent with id "${id}"` });
+      continue;
+    }
+    const count = bound.get(id) as C;
+    let reason: string | null | undefined;
+    let result: CountRun | undefined;
+    try {
+      reason = await opts.decided?.(count);
+      if (!reason) result = await opts.run(count);
+    } catch (err) {
+      reason = err instanceof Error ? err.message : String(err);
+    }
+    if (!reason && result && !result.sample.length) reason = "the count looked at no items";
+    if (reason || !result) refused.push({ id, reason: reason || "the count gave no result" });
+    else fills.set(id, { id, count, matched: result.matched, sample: result.sample, text: format(result) });
+  }
+
+  const removed: string[] = [];
+  const keep = (sentence: string): boolean => {
+    const unfilled = [...sentence.matchAll(PLACEHOLDER)].some((m) => !fills.has(m[1]!));
+    if (!unfilled && !hasNumber(sentence.replace(PLACEHOLDER, ""))) return true;
+    removed.push(sentence);
+    return false;
+  };
+  const lines: string[] = [];
+  for (const line of answer.split("\n")) {
+    const marker = line.match(LIST_MARKER)?.[0] ?? "";
+    const body = line.slice(marker.length);
+    if (!body.trim()) {
+      lines.push(line);
+      continue;
+    }
+    const kept = body.split(/(?<=[.!?])\s+/).filter(keep);
+    if (kept.length) lines.push(marker + kept.join(" "));
+  }
+  const text = lines
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim()
+    .replace(PLACEHOLDER, (m, id: string) => fills.get(id)?.text ?? m);
+
+  return { text, fills: [...fills.values()], refused, removed, counted: fills.size > 0 };
+}
+
+/**
+ * Sensor form of `fillClaims`: fails, with feedback for the model, when a count was refused or a
+ * sentence would be removed. Passing does not change the answer: the run still finishes with the
+ * model's text, placeholders included. Call `fillClaims` on the final answer to get the text to show.
+ */
+export function groundedClaims<C>(opts: GroundedClaimsOptions<C>): Sensor {
+  return {
+    name: "grounded_claims",
+    kind: "computational",
+    async check({ answer, toolRecords }) {
+      const r = await fillClaims(answer, toolRecords, opts);
+      if (!r.refused.length && !r.removed.length) return { pass: true };
+      const parts: string[] = [];
+      if (r.refused.length) parts.push(`These counts were refused: ${r.refused.map((x) => `{${x.id}}: ${x.reason}`).join("; ")}.`);
+      if (r.removed.length) parts.push(`These sentences have a number no count filled and would be removed: ${r.removed.map((x) => `"${x}"`).join(" ")}`);
+      parts.push(
+        `Write every number as a placeholder like {c1}, bound to a count you sent with the ${opts.tool ?? "count"} tool. ` +
+          `Drop or change a refused count, or remove the number.`,
+      );
+      return { pass: false, feedback: parts.join(" ") };
+    },
+  };
 }
 
 type Num = { raw: string; value: number; decimals: number; percent: boolean };
