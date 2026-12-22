@@ -173,6 +173,7 @@ function publicResult(runId: string, manager: RunManager) {
     pendingApprovals: r.pendingApprovals,
     result: r.result && {
       answer: r.result.answer,
+      output: r.result.output,
       status: r.result.status,
       reason: r.result.reason,
       steps: r.result.steps,

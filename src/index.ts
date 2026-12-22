@@ -34,6 +34,7 @@ export { renderPlan } from "./context/plan.js";
 export { createProvider, providerFromEnv, judgeFromEnv, pricingFromEnv, MockProvider } from "./providers/index.js";
 
 export { runEvals, loadCases, ablate } from "./evals/runner.js";
+export { countsMatchMarks } from "./evals/marks.js";
 export { analyze, loadTraces, printAnalysis } from "./observe/analyze.js";
 export { proposeImprovements } from "./observe/improve.js";
 export { lintAgent, listAgents } from "./lint/harness-lint.js";

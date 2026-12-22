@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { MockProvider, askFor, defineTool, nativeRuntime, type AgentConfig } from "../src/index.js";
+import { MockProvider, askFor, defineTool, fillClaims, nativeRuntime, type AgentConfig } from "../src/index.js";
 import { jsonLogExporter } from "../src/observe/exporters.js";
 import { RunManager, capBudgets } from "../surfaces/core/run-manager.js";
 import { createHttpApp } from "../surfaces/http/app.js";
@@ -122,6 +122,65 @@ describe("HTTP surface", () => {
     expect(text).toContain("event: run_finished");
     const status = await (await app.request(`/v1/runs/${runId}`, { headers: auth })).json();
     expect(status.status).toBe("completed");
+  });
+
+  describe("onFinish output", () => {
+    const count = defineTool({
+      name: "count",
+      description: "Counts the rounds that match a filter.",
+      input: z.object({ id: z.string() }),
+      readOnly: true,
+      async run() {
+        return "ok";
+      },
+    });
+    const script = [{ toolCalls: [{ name: "count", input: { id: "c1" } }] }, { text: "They go B in {c1}." }];
+    const appFor = (hooks: AgentConfig["hooks"]) =>
+      createHttpApp(manager(script, { agents: { counter: { name: "counter", instructions: "Count.", tools: [count], sensors: [], hooks } } }), { apiKeys: ["secret-key"] });
+    const start = async (app: ReturnType<typeof appFor>, wait: boolean) => {
+      const res = await app.request("/v1/runs", { method: "POST", headers: auth, body: JSON.stringify({ agent: "counter", task: "Do they go B?", wait }) });
+      return { httpStatus: res.status, body: await res.json() };
+    };
+    const get = async (app: ReturnType<typeof appFor>, runId: string) => (await app.request(`/v1/runs/${runId}`, { headers: auth })).json();
+    const fill: AgentConfig["hooks"] = {
+      onFinish: async (_ctx, answer, toolRecords) => {
+        const { text } = await fillClaims(answer, toolRecords, { run: () => ({ matched: ["r1", "r2", "r3"], sample: ["r1", "r2", "r3"] }) });
+        return { output: { lead: text } };
+      },
+    };
+
+    it("is result.output in POST with wait and in GET; answer stays the model's text", async () => {
+      const app = appFor(fill);
+      const { httpStatus, body } = await start(app, true);
+      expect(httpStatus).toBe(200);
+      expect(body.result).toMatchObject({ status: "completed", output: { lead: "They go B in 3 of 3." }, answer: "They go B in {c1}." });
+      expect((await get(app, body.runId)).result.output).toEqual({ lead: "They go B in 3 of 3." });
+    });
+
+    it("is in GET after a run started without wait", async () => {
+      const app = appFor(fill);
+      const { httpStatus, body } = await start(app, false);
+      expect(httpStatus).toBe(202);
+      await (await app.request(`/v1/runs/${body.runId}/events`, { headers: auth })).text(); // ends when the run does
+      expect((await get(app, body.runId)).result.output).toEqual({ lead: "They go B in 3 of 3." });
+    });
+
+    it("a hook that throws fails the run with its error and no output", async () => {
+      const app = appFor({
+        onFinish: () => {
+          throw new Error("no such map: Atlantis");
+        },
+      });
+      const { body } = await start(app, true);
+      expect(body).toMatchObject({ status: "error", result: { status: "error", reason: "no such map: Atlantis" } });
+      expect(body.result).not.toHaveProperty("output");
+    });
+
+    it("is absent when the agent has no hook", async () => {
+      const { body } = await start(appFor(undefined), true);
+      expect(body.result.status).toBe("completed");
+      expect(body.result).not.toHaveProperty("output");
+    });
   });
 
   it("limits concurrent runs per key and hides other callers' runs", async () => {

@@ -168,6 +168,11 @@ export interface HookContext {
 export interface FinishSignal {
   /** false = the run doesn't use up a question in a weekly budget (e.g. the data can't answer it). */
   counts?: boolean;
+  /**
+   * The run's structured output. It becomes `RunResult.output`, held as its JSON (a Date is a
+   * string there). An output that can't be written as JSON fails the run. Undefined = no output.
+   */
+  output?: unknown;
 }
 
 /**
@@ -185,10 +190,12 @@ export interface Hooks {
   beforeFinish?(ctx: HookContext, answer: string): Promise<string | void> | string | void;
   /**
    * Called once, on the answer of a run that is about to complete (after sensors pass).
+   * `answer` is the model's text, placeholders included; use `toolRecords` to fill them (fillClaims).
+   * What it returns never changes the run's `answer`.
    * If it throws, the run ends with status "error" and its message. It has no time limit of its
    * own: until it returns, the run stays open and keeps its place in a weekly budget.
    */
-  onFinish?(ctx: HookContext, answer: string): Promise<FinishSignal | void> | FinishSignal | void;
+  onFinish?(ctx: HookContext, answer: string, toolRecords: ToolRecord[]): Promise<FinishSignal | void> | FinishSignal | void;
   /** Every trace event, for live UIs or external logging. */
   onEvent?(event: Record<string, unknown>): void;
 }
@@ -261,7 +268,14 @@ export interface AgentConfig {
   planning?: "off" | "optional" | "required";
   /** Path to evals/cases.json */
   evalsFile?: string;
+  /** Checks an eval case can name: `{ "type": "custom", "name": "<key>" }`. */
+  evalChecks?: Record<string, EvalCheck>;
 }
+
+// ---------- Eval checks (module: evals) ----------
+
+/** Code that scores one eval run. When it fails, `feedback` is printed and saved in the report. */
+export type EvalCheck = (ctx: { caseId: string; task: string; result: RunResult }) => SensorResult | Promise<SensorResult>;
 
 // ---------- Run result ----------
 
@@ -274,7 +288,10 @@ export type RunStatus =
 export interface RunResult {
   runId: string;
   status: RunStatus;
+  /** The model's text. onFinish doesn't change it. */
   answer: string;
+  /** From onFinish: the run's structured output, as plain JSON data. */
+  output?: unknown;
   reason?: string;
   /** From onFinish: false = completed, but doesn't count toward a weekly budget. */
   counts?: boolean;

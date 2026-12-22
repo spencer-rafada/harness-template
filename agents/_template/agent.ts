@@ -36,10 +36,14 @@ export const agent: AgentConfig = {
   hooks: {
     // onStart: () => "Facts the agent should know up front (data freshness, user's team, ...)",
     // beforeFinish: (_ctx, answer) => (answer.includes("TBD") ? "Remove placeholders." : undefined),
+    // The run's structured output (result.output over HTTP):
+    // onFinish: async (_ctx, answer, toolRecords) => ({ output: await fillClaims(answer, toolRecords, { run }) }),
   },
   // TODO: tune after reading a few traces. Small budgets surface problems early.
   budgets: { maxSteps: 20, maxVerifyRetries: 2 },
   evalsFile: here("./evals/cases.json"),
+  // Checks a case can name with { "type": "custom", "name": "marks" }.
+  // evalChecks: { marks: countsMatchMarks({ file: here("./evals/marks.json"), counts: (result) => ({ ... }) }) },
 };
 
 export default agent;

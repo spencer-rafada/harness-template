@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { z } from "zod";
 import {
   MockProvider,
   askFor,
   defineTool,
+  fillClaims,
   groundedNumbers,
   nativeRuntime,
   runEvals,
@@ -207,6 +208,75 @@ describe("onFinish on every runtime", () => {
     expect(r).toMatchObject({ status: "error", reason: "no such player", answer: "final" });
     const events = readFileSync(r.traceFile, "utf8").trim().split("\n").map((l) => JSON.parse(l));
     expect(events.slice(-2)).toMatchObject([{ type: "error", message: "no such player" }, { type: "run_end", status: "error" }]);
+  });
+
+  /** Each runtime calls get_stat, then gives this answer. */
+  const runtimesWithTool: Array<[string, (answer: string) => AgentRuntime]> = [
+    ["native", (text) => nativeRuntime(new MockProvider([{ toolCalls: [{ name: "get_stat", input: { team: "Falcons" } }] }, { text }]))],
+    ["claude-agent-sdk", (answer) => claudeAgentSdkRuntime({ queryFn: fakeClaude([answer]).fn })],
+    [
+      "openai-agents",
+      (answer) =>
+        openaiAgentsRuntime({
+          runFn: async (_agent, _input, _opts, harness) => {
+            await harness.callTool("get_stat", { team: "Falcons" });
+            return { finalOutput: answer, history: [], rawResponses: [{ usage: {} }] };
+          },
+        }),
+    ],
+  ];
+  const savedResult = (r: { traceFile: string }) => JSON.parse(readFileSync(join(dirname(r.traceFile), "result.json"), "utf8"));
+
+  it.each(runtimesWithTool)("%s: the hook gets the tool records, so its output can hold filled claims", async (_name, runtime) => {
+    const a = agent({
+      sensors: [],
+      hooks: {
+        onFinish: async (_ctx, answer, toolRecords) => {
+          const filled = await fillClaims(answer, toolRecords, {
+            bind: (records) => records.filter((t) => t.name === "get_stat").map((t) => ({ id: "c1", count: t.input })),
+            run: () => ({ matched: ["m1", "m2"], sample: ["m1", "m2", "m3"] }),
+          });
+          return { output: { text: filled.text }, counts: false };
+        },
+      },
+    });
+    const r = await runtime("They won {c1}.").run({ agent: a, task: "x", runsDir: tmp() });
+    expect(r).toMatchObject({ status: "completed", answer: "They won {c1}.", output: { text: "They won 2 of 3." }, counts: false });
+    expect(savedResult(r).output).toEqual({ text: "They won 2 of 3." });
+  });
+
+  const finishWith = (output: unknown) =>
+    nativeRuntime(new MockProvider([{ text: "final" }])).run({ agent: agent({ sensors: [], hooks: { onFinish: () => ({ output, counts: false }) } }), task: "x", runsDir: tmp() });
+
+  const cycle: Record<string, unknown> = {};
+  cycle.self = cycle;
+  it.each([
+    ["a cycle", cycle],
+    ["a BigInt", { n: 1n }],
+    ["a function", () => 1],
+    ["a function inside it", { lines: [{ render: () => 1 }] }],
+    ["a symbol", Symbol("s")],
+    ["a toJSON that gives nothing", { toJSON: () => undefined }],
+  ])("an output with %s fails the run and says how to fix it", async (_name, output) => {
+    const r = await finishWith(output);
+    expect(r).toMatchObject({ status: "error", answer: "final" });
+    expect(r.reason).toMatch(/^onFinish returned an output that can't be written as JSON.*Return plain data/);
+    expect(r.output).toBeUndefined();
+    expect(r.counts).toBeUndefined();
+    expect(savedResult(r)).toMatchObject({ status: "error", reason: r.reason });
+  });
+
+  it.each([[null], [0], [""], [false]])("keeps the output %j", async (output) => {
+    const r = await finishWith(output);
+    expect(r).toMatchObject({ status: "completed", output });
+    expect(savedResult(r).output).toBe(output);
+  });
+
+  it("holds the output as its JSON, and has none when the hook leaves it undefined", async () => {
+    expect((await finishWith({ at: new Date(0) })).output).toEqual({ at: "1970-01-01T00:00:00.000Z" });
+    const none = await finishWith(undefined);
+    expect(none).toMatchObject({ status: "completed", counts: false });
+    expect(savedResult(none)).not.toHaveProperty("output");
   });
 
   it("a sub-agent that doesn't count leaves its parent's run alone", async () => {
