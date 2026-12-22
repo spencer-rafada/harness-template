@@ -59,6 +59,21 @@ export function createHttpApp(manager: RunManager, opts: HttpOptions) {
   const hits = new Map<string, number[]>();
   const maxTask = opts.maxTaskChars ?? 20_000;
 
+  /**
+   * Synchronous on purpose: nothing can run between the check and the hold.
+   * Returns undefined at the limit, else a function to call once that gives the place back.
+   */
+  const holdPlace = (caller: string): (() => void) | undefined => {
+    const held = active.get(caller) ?? 0;
+    if (held >= (opts.maxConcurrentRunsPerKey ?? 3)) return undefined;
+    active.set(caller, held + 1);
+    return () => {
+      const rest = active.get(caller)! - 1;
+      if (rest) active.set(caller, rest);
+      else active.delete(caller);
+    };
+  };
+
   app.get("/health", (c) => c.json({ ok: true }));
 
   // ---- Auth + rate limit ----
@@ -89,14 +104,17 @@ export function createHttpApp(manager: RunManager, opts: HttpOptions) {
     if (body.task.length > maxTask) return c.json({ error: `Task is longer than ${maxTask} characters` }, 413);
 
     const caller = c.get("caller");
-    if ((active.get(caller) ?? 0) >= (opts.maxConcurrentRunsPerKey ?? 3)) {
-      return c.json({ error: "Too many runs in progress for this key. Wait for one to finish." }, 429);
-    }
+    const release = holdPlace(caller);
+    if (!release) return c.json({ error: "Too many runs in progress for this key. Wait for one to finish." }, 429);
 
     try {
-      const { runId, done } = await manager.start({ agent: body.agent, task: body.task, runtime: body.runtime, user: caller, budgets: body.budgets, weeklyBudget: body.weeklyBudget });
-      active.set(caller, (active.get(caller) ?? 0) + 1);
-      done.finally(() => active.set(caller, Math.max(0, (active.get(caller) ?? 1) - 1)));
+      const { runId, done } = await manager
+        .start({ agent: body.agent, task: body.task, runtime: body.runtime, user: caller, budgets: body.budgets, weeklyBudget: body.weeklyBudget })
+        .catch((err) => {
+          release();
+          throw err;
+        });
+      done.then(release, release);
 
       if (body.wait) {
         await done;
