@@ -15,6 +15,7 @@ import { DEFAULT_BUDGETS, type AgentConfig, type ApprovalRequest, type Approver,
 import type { Pricing } from "../../src/providers/index.js";
 import { costCapProblem } from "../../src/runtimes/index.js";
 import type { AgentRuntime } from "../../src/runtimes/types.js";
+import { newRunId } from "../../src/state/run-store.js";
 import { WeeklyBudgetStore, type Admission, type WeeklyBudget, type WeeklyCount } from "../../src/state/weekly-budget.js";
 
 export interface PendingApproval {
@@ -81,6 +82,16 @@ export class RunManager {
 
   get(runId: string): RunRecord | undefined {
     return this.runs.get(runId);
+  }
+
+  /** Where the run folders are. */
+  get runsDir(): string {
+    return this.opts.runsDir ?? ".runs";
+  }
+
+  /** Every run that hasn't ended, including one waiting for an approval. */
+  going(): RunRecord[] {
+    return [...this.runs.values()].filter((r) => r.status === "running");
   }
 
   async start(req: {
@@ -315,9 +326,4 @@ export class HttpishError extends Error {
   ) {
     super(message);
   }
-}
-
-function newRunId(): string {
-  const ts = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-  return `${ts}-${randomUUID().slice(0, 6)}`;
 }
