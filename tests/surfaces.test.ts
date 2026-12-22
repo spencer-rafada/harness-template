@@ -135,6 +135,12 @@ describe("limits per run", () => {
     expect(await effective({})).toStrictEqual(DEFAULT_BUDGETS);
   });
 
+  it("a server value for another budget doesn't raise the agent's", async () => {
+    const server = { maxInputTokens: 9000 };
+    expect((await effective({ agent: { maxInputTokens: 5000 }, server })).maxInputTokens).toBe(5000);
+    expect((await effective({ server })).maxInputTokens).toBe(9000);
+  });
+
   it("passes a request's other budgets through", async () => {
     const other = { warnAtFraction: 0.9, maxVerifyRetries: 5 };
     expect(await effective({ agent: { warnAtFraction: 0, maxVerifyRetries: 1 }, request: other })).toMatchObject(other);
