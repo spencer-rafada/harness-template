@@ -3,7 +3,7 @@
  * Prefer computational sensors (code decides). Add inferential ones (a model decides) only
  * where code can't judge. Feedback is written for the model: what failed + how to fix it.
  */
-import type { ModelProvider, Sensor } from "../core/types.js";
+import type { ModelProvider, Sensor, ToolRecord } from "../core/types.js";
 
 /** Fails if the answer doesn't match a pattern. Cheap and repeatable. */
 export function requirePattern(name: string, pattern: RegExp, feedback: string): Sensor {
@@ -54,6 +54,26 @@ export function groundedNumbers(opts: { ignoreBelow?: number } = {}): Sensor {
       };
     },
   };
+}
+
+/** STUB */
+export interface CountRun { matched: string[]; sample: string[] }
+export interface ClaimFill { id: string; count: unknown; matched: string[]; sample: string[]; text: string }
+export interface ClaimRefusal { id: string; reason: string }
+export interface FilledClaims { text: string; fills: ClaimFill[]; refused: ClaimRefusal[]; removed: string[]; counted: boolean }
+export interface GroundedClaimsOptions<C = unknown> {
+  run: (count: C) => CountRun | Promise<CountRun>;
+  decided?: (count: C) => string | null | undefined | Promise<string | null | undefined>;
+  tool?: string;
+  bind?: (toolRecords: ToolRecord[]) => { id: string; count: C }[];
+  format?: (fill: CountRun) => string;
+  hasNumber?: (sentence: string) => boolean;
+}
+export async function fillClaims<C>(answer: string, _toolRecords: ToolRecord[], _opts: GroundedClaimsOptions<C>): Promise<FilledClaims> {
+  return { text: answer, fills: [], refused: [], removed: [], counted: false };
+}
+export function groundedClaims<C>(_opts: GroundedClaimsOptions<C>): Sensor {
+  return { name: "grounded_claims", kind: "computational", async check() { return { pass: true }; } };
 }
 
 type Num = { raw: string; value: number; decimals: number; percent: boolean };
