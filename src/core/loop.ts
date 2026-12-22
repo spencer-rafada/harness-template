@@ -77,7 +77,9 @@ export async function runAgent(opts: RunOptions): Promise<RunResult> {
 
   let messages: Message[] = saved?.messages ?? [];
   const usage: Usage = { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 };
-  const toolRecords: ToolRecord[] = [];
+  const toolRecords: ToolRecord[] = saved?.toolRecords ?? [];
+  /** How many records are from finished tool steps. A step that throws adds records whose results never reach `messages`; those aren't saved. */
+  let answered = toolRecords.length;
   let verifyRetries = saved?.verifyRetries ?? 0;
   let step = 0;
   let lastText = "";
@@ -99,7 +101,7 @@ export async function runAgent(opts: RunOptions): Promise<RunResult> {
   });
   const finish = (status: RunStatus, answer: string, reason?: string) =>
     finishRun(s, { status, answer, reason, steps: step, usage, toolRecords, hookCtx: hookCtx(), pricing: opts.pricing });
-  const save = () => store.saveState({ agent: opts.agent.name, task, messages, plan: planHolder.plan, verifyRetries });
+  const save = () => store.saveState({ agent: opts.agent.name, task, messages, toolRecords: toolRecords.slice(0, answered), plan: planHolder.plan, verifyRetries });
 
   tracer.emit({ type: "run_start", agent: opts.agent.name, provider: opts.provider.id, task, resumed: Boolean(saved), depth: opts.depth ?? 0 });
 
@@ -185,6 +187,7 @@ export async function runAgent(opts: RunOptions): Promise<RunResult> {
         const allReadOnly = calls.every((c) => registry.get(c.name)?.readOnly);
         const results = allReadOnly ? await Promise.all(calls.map(executeTool)) : await sequential(calls, executeTool);
         messages.push({ role: "user", content: results });
+        answered = toolRecords.length;
         save();
         continue;
       }

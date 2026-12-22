@@ -300,6 +300,7 @@ export interface RunResult {
   costUsd?: number;
   /** cachedInputTokens / inputTokens — Manus calls this the #1 production metric. */
   cacheHitRate: number;
+  /** Includes the calls saved before a resume. */
   toolRecords: ToolRecord[];
   plan?: Plan;
   traceFile: string;

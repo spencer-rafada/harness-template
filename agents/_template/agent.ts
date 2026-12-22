@@ -13,6 +13,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { AgentConfig } from "../../src/index.js";
+// import { countsMatchMarks, fillClaims } from "../../src/index.js"; // for the examples below
 import { sharedInstructions, sharedPolicy, sharedSensors, sharedTools } from "../../shared/index.js";
 import { tools } from "./tools.js";
 import { sensors } from "./sensors.js";
@@ -36,7 +37,9 @@ export const agent: AgentConfig = {
   hooks: {
     // onStart: () => "Facts the agent should know up front (data freshness, user's team, ...)",
     // beforeFinish: (_ctx, answer) => (answer.includes("TBD") ? "Remove placeholders." : undefined),
-    // The run's structured output (result.output over HTTP). Return only what API callers should see:
+    // The run's structured output (result.output over HTTP). Return only what API callers should see.
+    // `run` is your own code: it runs one count object over your data. In sensors.ts, use groundedClaims({ run })
+    // in place of groundedNumbers, which reads the 10 in {c10} as an ungrounded number.
     // onFinish: async (_ctx, answer, toolRecords) => {
     //   const { text, counted } = await fillClaims(answer, toolRecords, { run });
     //   return { output: { text, counted } };
@@ -46,7 +49,12 @@ export const agent: AgentConfig = {
   budgets: { maxSteps: 20, maxVerifyRetries: 2 },
   evalsFile: here("./evals/cases.json"),
   // Checks a case can name with { "type": "custom", "name": "marks" }.
-  // evalChecks: { marks: countsMatchMarks({ file: here("./evals/marks.json"), counts: (result) => ({ ... }) }) },
+  // evalChecks: {
+  //   marks: countsMatchMarks({
+  //     file: here("./evals/marks.json"), // { "<case id>": { "went_b": "3 of 3" } }
+  //     counts: (result) => ({ went_b: (result.output as { text: string }).text.match(/\d+ of \d+/)?.[0] ?? "no count" }),
+  //   }),
+  // },
 };
 
 export default agent;

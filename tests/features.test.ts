@@ -10,6 +10,7 @@ import {
   askFor,
   codeExecTool,
   defineTool,
+  fillClaims,
   lintAgent,
   llmJudge,
   loadTraces,
@@ -200,6 +201,75 @@ describe("compaction, resume, routing", () => {
     const r = await runAgent({ provider: second, runsDir, resume: first.runId, agent: agent() });
     expect(r.status).toBe("completed");
     expect(allText(second.requests[0]!)).toContain("resumed");
+  });
+
+  describe("tool records on resume", () => {
+    const count = defineTool({
+      name: "count",
+      description: "Counts the rounds that match a filter.",
+      input: z.object({ id: z.string() }),
+      readOnly: true,
+      async run() {
+        return "ok";
+      },
+    });
+    const counter = (over: Partial<AgentConfig> = {}) =>
+      agent({
+        tools: [count],
+        sensors: [],
+        hooks: {
+          onFinish: async (_ctx, answer, toolRecords) => {
+            const { text } = await fillClaims(answer, toolRecords, { run: () => ({ matched: ["r1", "r2"], sample: ["r1", "r2", "r3"] }) });
+            return { output: { text } };
+          },
+        },
+        ...over,
+      });
+    const call = (id: string) => ({ toolCalls: [{ name: "count", input: { id } }] });
+    const oneStep = { budgets: { maxSteps: 1 } };
+    const ids = (records: { input: unknown }[]) => records.map((r) => (r.input as { id: string }).id);
+    const stateFile = (runsDir: string, runId: string) => join(runsDir, runId, "state.json");
+    const readState = (runsDir: string, runId: string) => JSON.parse(readFileSync(stateFile(runsDir, runId), "utf8"));
+
+    it("onFinish fills a count made before the resume", async () => {
+      const runsDir = tmp();
+      const first = await runAgent({ provider: new MockProvider([call("c1")]), runsDir, task: "x", agent: counter(oneStep) });
+      expect(first.status).toBe("budget_exceeded");
+      const r = await runAgent({ provider: new MockProvider([{ text: "They go B in {c1}." }]), runsDir, resume: first.runId, agent: counter() });
+      expect(r).toMatchObject({ status: "completed", output: { text: "They go B in 2 of 3." } });
+      expect(ids(r.toolRecords)).toEqual(["c1"]);
+    });
+
+    it("keeps each record once over two resumes", async () => {
+      const runsDir = tmp();
+      const { runId } = await runAgent({ provider: new MockProvider([call("c1")]), runsDir, task: "x", agent: counter(oneStep) });
+      await runAgent({ provider: new MockProvider([call("c2")]), runsDir, resume: runId, agent: counter(oneStep) });
+      const r = await runAgent({ provider: new MockProvider([{ text: "{c1}, then {c2}." }]), runsDir, resume: runId, agent: counter() });
+      expect(ids(r.toolRecords)).toEqual(["c1", "c2"]);
+      expect(r.output).toEqual({ text: "2 of 3, then 2 of 3." });
+    });
+
+    it("a tool step that throws saves only the records whose results are in the messages", async () => {
+      const runsDir = tmp();
+      const afterTool = (_ctx: unknown, record: { input: unknown }) => {
+        if ((record.input as { id: string }).id === "c2") throw new Error("hook broke");
+      };
+      const r = await runAgent({ provider: new MockProvider([call("c1"), call("c2")]), runsDir, task: "x", agent: counter({ hooks: { afterTool } }) });
+      expect(r).toMatchObject({ status: "error", reason: "hook broke" });
+      expect(ids(r.toolRecords)).toEqual(["c1", "c2"]);
+      const state = readState(runsDir, r.runId);
+      expect(JSON.stringify(state.messages).match(/"tool_result"/g)).toHaveLength(1);
+      expect(ids(state.toolRecords)).toEqual(["c1"]);
+    });
+
+    it("resumes a state.json that has no toolRecords", async () => {
+      const runsDir = tmp();
+      const { runId } = await runAgent({ provider: new MockProvider([call("c1")]), runsDir, task: "x", agent: counter(oneStep) });
+      const { toolRecords: _dropped, ...old } = readState(runsDir, runId);
+      writeFileSync(stateFile(runsDir, runId), JSON.stringify(old));
+      const r = await runAgent({ provider: new MockProvider([{ text: "They like B." }]), runsDir, resume: runId, agent: counter() });
+      expect(r).toMatchObject({ status: "completed", output: { text: "They like B." }, toolRecords: [] });
+    });
   });
 
   it("routes the first step and rethinks to the planning model", async () => {
