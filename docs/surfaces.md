@@ -70,14 +70,15 @@ curl ... 'localhost:8787/v1/weekly-budget?key=team-42&cap=20&timeZone=America/Ne
   failed checks, or an `onFinish` hook that returns `{ counts: false }` doesn't count.
 - **Cap:** the lower of the request's `cap` and `HARNESS_MAX_QUESTIONS_PER_WEEK`.
 - **Result:** once the run ends, `result.weeklyBudget` has the same four fields. It is missing if
-  the count couldn't be saved or read; the run's events then hold the error.
+  the count couldn't be saved or read; the run's events then say so, and the server's stderr has
+  the cause.
 - **Refusal:** 429 with `{error, code, weeklyBudget}`, before any model call. The rate limit and
   concurrency limit also answer 429, without a `code`.
 
 | `code` | Meaning |
 |---|---|
 | `weekly_budget_used_up` | Nothing left until Monday |
-| `weekly_budget_in_progress` | Running questions hold what is left. A place comes back if one ends without counting |
+| `weekly_budget_in_progress` | Places held by running questions, or by counts that couldn't be saved, take up what is left. A running question's place comes back if it ends without counting |
 
 Know before you rely on it:
 
@@ -91,6 +92,8 @@ Know before you rely on it:
 - **The other limits are per API key.** If one key serves every team, all teams share
   `HARNESS_MAX_CONCURRENT_RUNS` and `HARNESS_MAX_REQUESTS_PER_MINUTE`, which also covers reads of
   `/v1/weekly-budget`.
+- **A count that can't be saved keeps its place** until the server restarts or the week ends.
+  Refusals can then say `weekly_budget_in_progress` with no question running.
 - **A damaged count file refuses questions** for that key with 503 and names the file, instead of
   counting from 0.
 

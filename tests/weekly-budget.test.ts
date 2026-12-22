@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -240,8 +241,12 @@ describe("weekly budget: storage", () => {
       writeFileSync(join(t.runsDir, "budgets", file!), content);
       const r = await t.post({ weeklyBudget: team() });
       expect(r.status).toBe(503);
-      expect(r.body.error).toContain(`budgets/${file}`);
-      expect((await t.read(team())).status).toBe(503);
+      const read = await t.read(team());
+      expect(read.status).toBe(503);
+      for (const { body } of [r, read]) {
+        expect(body.error).toContain(`budgets/${file}`);
+        expect(JSON.stringify(body)).not.toContain(t.runsDir);
+      }
     }
     expect(t.provider.requests).toHaveLength(1);
   });
@@ -261,6 +266,29 @@ describe("weekly budget: storage", () => {
     expect(events.at(-1).type).toBe("run_finished");
     rmSync(join(t.runsDir, "budgets"));
     expect((await t.post({ weeklyBudget })).body.code).toBe("weekly_budget_in_progress");
+  });
+
+  it("keeps the file-system error and its path out of the events, and puts them on stderr", async () => {
+    const stderr = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const t = setup();
+      const { runId, done } = await t.manager.start({ agent: "scout", task: "slow", user: "anonymous", weeklyBudget: team() });
+      // A folder where the temporary file goes: reading the count works, saving it fails.
+      const budgets = join(t.runsDir, "budgets");
+      mkdirSync(join(budgets, `${createHash("sha256").update("team-1").digest("hex")}.json.tmp`), { recursive: true });
+      t.release();
+      await done;
+      const events = await (await t.app.request(`/v1/runs/${runId}/events`)).text();
+      expect(events).toContain("Could not update the weekly count");
+      expect(events).not.toContain(t.runsDir);
+      expect(events).not.toContain("EISDIR");
+      expect(stderr).toHaveBeenCalledTimes(1);
+      const [message, raw] = stderr.mock.calls[0]!;
+      expect(message).toContain(runId);
+      expect((raw as Error).message).toContain(budgets);
+    } finally {
+      stderr.mockRestore();
+    }
   });
 
   it("is not read as a run by analyze", () => {
@@ -319,7 +347,16 @@ describe("weekly budget: HTTP", () => {
       const { [missing as "key"]: _, ...rest } = team();
       expect((await t.read(rest)).status).toBe(400);
     }
-    expect((await t.read({ ...team(), cap: "" })).status).toBe(400);
+  });
+
+  it.each(["", " ", "\t", " 2", "0x10", "1e2", "+2", "abc"])("answers 400 to the query cap %j, which isn't only digits", async (cap) => {
+    const r = await setup().read({ ...team(), cap });
+    expect(r.status).toBe(400);
+    expect(r.body.issues).toEqual([expect.objectContaining({ path: ["cap"], message: "cap must be a whole number, 0 or more" })]);
+  });
+
+  it("reads a query cap of 0", async () => {
+    expect((await setup().read(team({ cap: 0 }))).body).toMatchObject({ used: 0, left: 0, cap: 0 });
   });
 });
 

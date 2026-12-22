@@ -45,7 +45,7 @@ const StartRun = z.object({
 });
 
 /** The same three values as query strings. */
-const ReadWeeklyBudget = WeeklyBudget.extend({ cap: z.string().min(1).transform(Number).pipe(WeeklyBudget.shape.cap) });
+const ReadWeeklyBudget = WeeklyBudget.extend({ cap: z.string().regex(/^\d+$/, "cap must be a whole number, 0 or more").transform(Number).pipe(WeeklyBudget.shape.cap) });
 
 const Approve = z.object({ approved: z.boolean(), note: z.string().max(500).optional() });
 

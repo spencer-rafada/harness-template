@@ -168,7 +168,9 @@ export class RunManager {
     try {
       record.weeklyBudget = place.settle(result.status === "completed" && result.counts !== false && result.answer.trim() !== "");
     } catch (err) {
-      this.emit(record, { type: "error", message: `Could not update the weekly count: ${err instanceof Error ? err.message : String(err)}` });
+      // Callers read the events, and a file-system error names the server's folders.
+      console.error(`[weekly-budget] could not update the count for run ${record.runId}:`, err);
+      this.emit(record, { type: "error", message: "Could not update the weekly count. The server's error log has the cause." });
     }
   }
 
