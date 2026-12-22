@@ -5,9 +5,9 @@ import { join } from "node:path";
 import { z } from "zod";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { MockProvider, askFor, defineTool, fillClaims, nativeRuntime, type AgentConfig } from "../src/index.js";
+import { MockProvider, askFor, defineTool, fillClaims, nativeRuntime, type AgentConfig, type AgentRuntime, type RunResult } from "../src/index.js";
 import { jsonLogExporter } from "../src/observe/exporters.js";
-import { RunManager, capBudgets } from "../surfaces/core/run-manager.js";
+import { RunManager, capBudgets, type RunManagerOptions } from "../surfaces/core/run-manager.js";
 import { createHttpApp } from "../surfaces/http/app.js";
 import { createMcpServer } from "../surfaces/mcp/server.js";
 
@@ -195,6 +195,89 @@ describe("HTTP surface", () => {
     expect((await post()).status).toBe(429);
     const other = await app.request(`/v1/runs/${first.runId}`, { headers: { authorization: "Bearer other-key" } });
     expect(other.status).toBe(404);
+  });
+
+  describe("holds a run's place from the request until the run ends", () => {
+    const tooMany = { error: "Too many runs in progress for this key. Wait for one to finish." };
+    const task = { agent: "support", task: "x" };
+    const neverEnds: AgentRuntime = { id: "slow", run: () => new Promise(() => {}) };
+    const appWith = (runtimeFor: RunManagerOptions["runtimeFor"], maxConcurrentRunsPerKey: number) =>
+      createHttpApp(manager([], { runtimeFor }), { apiKeys: ["secret-key"], maxConcurrentRunsPerKey });
+    const post = (app: ReturnType<typeof createHttpApp>, body: object) =>
+      app.request("/v1/runs", { method: "POST", headers: auth, body: JSON.stringify(body) });
+
+    it("starts one of five requests sent together when the limit is 1", async () => {
+      const run = vi.fn(neverEnds.run);
+      // Each start takes a moment, so all five requests arrive while the first is still starting.
+      const app = appWith(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        return { id: "slow", run };
+      }, 1);
+      const responses = await Promise.all(Array.from({ length: 5 }, () => post(app, task)));
+      expect(responses.map((r) => r.status).sort()).toEqual([202, 429, 429, 429, 429]);
+      for (const r of responses.filter((r) => r.status === 429)) expect(await r.json()).toEqual(tooMany);
+      expect(run).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      { why: "the agent is unknown", body: { ...task, agent: "nobody" }, status: 404, answer: { error: expect.stringContaining('Unknown agent "nobody"') } },
+      {
+        why: "the weekly budget is used up",
+        body: { ...task, weeklyBudget: { key: "team-1", cap: 0, timeZone: "UTC" } },
+        status: 429,
+        answer: { code: "weekly_budget_used_up" },
+      },
+      { why: "the runtime can't be created", body: { ...task, runtime: "broken" }, status: 500, answer: { error: "Internal error" } },
+    ])("gives the place back when a start fails because $why", async ({ body, status, answer }) => {
+      const app = appWith(async (name) => {
+        if (name === "broken") throw new Error("no such runtime");
+        return neverEnds;
+      }, 1);
+      const failed = await post(app, body);
+      expect(failed.status).toBe(status);
+      expect(await failed.json()).toMatchObject(answer);
+      expect((await post(app, task)).status).toBe(202);
+      expect((await post(app, task)).status).toBe(429);
+    });
+
+    // A limit of 2 with another run still going: at 1, giving back two places looks the same as giving back one.
+    it.each([
+      { ending: "an answer", wait: true, status: 200 },
+      { ending: "an answer", wait: false, status: 202 },
+      { ending: "an error", wait: true, status: 200 },
+      { ending: "an error", wait: false, status: 202 },
+      { ending: "no result", wait: true, status: 500 },
+    ])("gives back exactly one place when a run ends with $ending (wait: $wait)", async ({ ending, wait, status }) => {
+      const runs: Array<{ runId: string; resolve: (r: RunResult) => void; reject: (e: Error) => void }> = [];
+      const app = appWith(() => ({ id: "held", run: ({ runId }) => new Promise((resolve, reject) => runs.push({ runId: runId!, resolve, reject })) }), 2);
+      const first = post(app, { ...task, wait });
+      await vi.waitFor(() => expect(runs).toHaveLength(1));
+      expect((await post(app, task)).status).toBe(202);
+      expect((await post(app, task)).status).toBe(429);
+
+      const { runId, resolve, reject } = runs[0]!;
+      if (ending === "an error") reject(new Error("model unavailable"));
+      else if (ending === "no result") resolve(undefined as never);
+      else
+        resolve({
+          runId,
+          status: "completed",
+          answer: "All good.",
+          steps: 1,
+          usage: { inputTokens: 0, outputTokens: 0 },
+          cacheHitRate: 0,
+          toolRecords: [],
+          traceFile: "",
+          durationMs: 0,
+        });
+      expect((await first).status).toBe(status);
+      if (!wait) await (await app.request(`/v1/runs/${runId}/events`, { headers: auth })).text(); // ends when the run does
+
+      expect((await post(app, task)).status).toBe(202);
+      const over = await post(app, task);
+      expect(over.status).toBe(429);
+      expect(await over.json()).toEqual(tooMany);
+    });
   });
 
   describe("identifies each caller by a hash of the full key", () => {
