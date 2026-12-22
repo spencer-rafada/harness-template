@@ -256,6 +256,8 @@ describe("onFinish on every runtime", () => {
     ["a function", () => 1],
     ["a function inside it", { lines: [{ render: () => 1 }] }],
     ["a symbol", Symbol("s")],
+    ["a Map", new Map([["went_b", 3]])],
+    ["a Set inside it", { rounds: new Set(["r1"]) }],
     ["a toJSON that gives nothing", { toJSON: () => undefined }],
   ])("an output with %s fails the run and says how to fix it", async (_name, output) => {
     const r = await finishWith(output);

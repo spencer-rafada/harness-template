@@ -48,6 +48,23 @@ describe("custom eval check: counts against a marks file", () => {
     expect(trial.failedChecks).toEqual(["custom:marks: went_b: got 3 of 4, marked 3 of 3"]);
   });
 
+  it("treats a digit-only string and the same number as equal", async () => {
+    const { trial } = await evalCounts({ counts: { saves: "3" }, marks: { rush: { saves: 3 } } });
+    expect(trial).toMatchObject({ pass: true, failedChecks: [] });
+    const other = await evalCounts({ counts: { saves: "4" }, marks: { rush: { saves: 3 } } });
+    expect(other.trial.failedChecks).toEqual(["custom:marks: saves: got 4, marked 3"]);
+  });
+
+  it("shows the difference when two unequal values would print the same", async () => {
+    const { trial } = await evalCounts({
+      counts: { spaces: "3 of 3 ", nbsp: "3\u00a0of 3", type: "2.5" },
+      marks: { rush: { spaces: "3 of 3", nbsp: "3 of 3", type: 2.5 } },
+    });
+    expect(trial.failedChecks).toEqual([
+      'custom:marks: spaces: got "3 of 3 ", marked "3 of 3"; nbsp: got "3\\u00a0of 3", marked "3 of 3"; type: got "2.5", marked 2.5',
+    ]);
+  });
+
   it("fails when the run has no such count, even one marked 0 or named like an object method", async () => {
     const { trial } = await evalCounts({ counts: {}, marks: { rush: { went_b: 0, toString: 1 } } });
     expect(trial.failedChecks).toEqual(["custom:marks: went_b: missing from the run, marked 0; toString: missing from the run, marked 1"]);

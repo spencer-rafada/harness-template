@@ -36,8 +36,11 @@ export const agent: AgentConfig = {
   hooks: {
     // onStart: () => "Facts the agent should know up front (data freshness, user's team, ...)",
     // beforeFinish: (_ctx, answer) => (answer.includes("TBD") ? "Remove placeholders." : undefined),
-    // The run's structured output (result.output over HTTP):
-    // onFinish: async (_ctx, answer, toolRecords) => ({ output: await fillClaims(answer, toolRecords, { run }) }),
+    // The run's structured output (result.output over HTTP). Return only what API callers should see:
+    // onFinish: async (_ctx, answer, toolRecords) => {
+    //   const { text, counted } = await fillClaims(answer, toolRecords, { run });
+    //   return { output: { text, counted } };
+    // },
   },
   // TODO: tune after reading a few traces. Small budgets surface problems early.
   budgets: { maxSteps: 20, maxVerifyRetries: 2 },

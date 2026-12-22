@@ -271,13 +271,14 @@ export async function finishRun(
   return result;
 }
 
-/** The output as its JSON. Throws, saying how to fix it, when JSON can't hold it or would drop a function. */
+/** The output as its JSON. Throws, saying how to fix it, when JSON can't hold it or would drop a function, Map or Set. */
 function jsonCopy(output: unknown): unknown {
   if (output === undefined) return undefined;
   let problem = "it has no JSON form";
   try {
     const text = JSON.stringify(output, (key, value) => {
       if (typeof value === "function" || typeof value === "symbol") throw new Error(`${key ? `"${key}"` : "it"} is a ${typeof value}`);
+      if (value instanceof Map || value instanceof Set) throw new Error(`${key ? `"${key}"` : "it"} is a ${value instanceof Map ? "Map" : "Set"}`);
       return value;
     });
     if (text !== undefined) return JSON.parse(text);
@@ -286,7 +287,7 @@ function jsonCopy(output: unknown): unknown {
   }
   throw new Error(
     `onFinish returned an output that can't be written as JSON (${problem}). Return plain data: objects, arrays, ` +
-      `strings, numbers, booleans and null. Turn a BigInt into a string or number, and remove cycles, functions and symbols.`,
+      `strings, numbers, booleans and null. Turn a BigInt into a string or number, a Map into an object and a Set into an array, and remove cycles, functions and symbols.`,
   );
 }
 
