@@ -92,8 +92,10 @@ const result = await runtime.run({ agent, task });
 | `openai-agents` | One timer for the whole run | Same as `claude-agent-sdk` | `budget_exceeded`, `max time` |
 
 - **What it doesn't interrupt, on any runtime:** a harness tool that is already running (it has
-  `toolTimeoutMs`), hooks and sensors. On `native`, the compaction call isn't interrupted either. A run
-  whose last answer arrived in time can still complete after the limit, while its sensors and hooks run.
+  `toolTimeoutMs`), a wait for a human approval, hooks and sensors. `toolTimeoutMs` doesn't cover the
+  approval wait: only the approver can end it, as the [surfaces](surfaces.md)' run manager does after
+  10 minutes by default. On `native`, the compaction call isn't interrupted either. A run whose last
+  answer arrived in time can still complete after the limit, while its sensors and hooks run.
 - **The caller's own `signal`:** `native` stops a model call for it too, and the run ends with `error`
   and the reason `aborted`. Both SDK adapters pass it to the SDK as the same abort as the limit, so a
   run stopped that way ends with `budget_exceeded` and `max time`.
@@ -101,8 +103,11 @@ const result = await runtime.run({ agent, task });
   request stops too: the run ends either way, but a request that ignores it keeps going.
 - **In the trace,** a `native` call stopped this way is a `model_call` with `cutOff: true` and no token
   counts. The provider never reported them, so they are unknown, not 0.
-- **Run totals leave those tokens out:** `usage`, `costUsd` and `run_end` add up finished calls only, so
-  they can read lower than what the provider bills.
+- **Run totals of a stopped run** (`usage`, `costUsd`, `run_end`) can read lower than what the provider
+  bills. On `native` they add up finished calls only, so the call that was cut off is missing. The SDK
+  adapters add usage only after an SDK run returns, so every call of an SDK run that was cut off is
+  missing, finished ones included. On `claude-agent-sdk` the trace still has a `model_call` for each
+  response the SDK passed on before the stop; on `openai-agents` those calls aren't in the trace either.
 - **Resume:** a `native` run stopped during a call can be resumed. It makes that call again, with a new
   time limit.
 
