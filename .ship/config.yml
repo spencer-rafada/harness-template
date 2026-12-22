@@ -1,0 +1,79 @@
+# ship config for this repo. Reference: the ship plugin's references/config.md
+# Validate with: node "<plugin>/scripts/ship.mjs" config check
+
+project: harness-template
+base: main
+
+tickets:
+  source: linear
+  team: SPE
+  # Specs for the Ask Prefire engine (Chat Foundation) live in cs2-analyst's docs/projects; tickets link them.
+
+setup:
+  install: npm ci
+
+checks: # the builder makes these pass, in this order. Same as `npm run check` and CI's `check` job.
+  typecheck: CI=1 env -u ANTHROPIC_BASE_URL -u ANTHROPIC_AUTH_TOKEN npm run typecheck
+  lint: CI=1 env -u ANTHROPIC_BASE_URL -u ANTHROPIC_AUTH_TOKEN npm run lint:harness
+  test: CI=1 env -u ANTHROPIC_BASE_URL -u ANTHROPIC_AUTH_TOKEN -u ANTHROPIC_API_KEY -u OPENAI_API_KEY npm test # MockProvider only; unsetting keys proves no test reaches a paid API
+
+dev: # the HTTP surface; QA drives it with curl, there is no UI
+  command: env -u ANTHROPIC_BASE_URL -u ANTHROPIC_AUTH_TOKEN npx tsx surfaces/http/server.ts
+  ready: 'listening on'
+  ports: 3200-3299
+
+database:
+  kind: none
+
+qa:
+  base_url: http://localhost:$PORT
+
+risk: # these wait for you even when every check passes, unless the merge judge decides them (judged)
+  paths: # a judged path stays listed here too, so a ship older than 1.10 keeps holding it
+    - .github/**
+    - .ship/**
+    - .env.example
+    - src/providers/**
+    - src/runtimes/**
+    - surfaces/core/**
+    - surfaces/http/**
+    - surfaces/discord/**
+    - surfaces/mcp/**
+    - package.json
+  # Not judged, so always yours: .github/** (CI, PR evals that spend API money) and .ship/** (the gate's own rules).
+  judged:
+    .env.example: Config every product copies. Send it if it adds a required secret or changes a default model, runtime or cost cap
+    src/providers/**: Calls the paid model APIs. Send it if it changes which model or endpoint is called, retries, or how keys are read
+    src/runtimes/**: Tool guards for every runtime. Send it if it lets an agent use a tool it couldn't before, or loosens a guard in common.ts
+    surfaces/core/**: Run manager behind every surface. Send it if it changes a cost, step, rate or concurrency limit, or who can approve a tool call
+    surfaces/http/**: Public API. Send it if it changes API-key auth, allowNoAuth, or a limit
+    surfaces/discord/**: Public bot. Send it if it changes who can run an agent or approve a tool call
+    surfaces/mcp/**: Send it if it exposes a new tool or changes who can call it
+    package.json: Dependencies and scripts. Send it if it adds a dependency, bumps a model or agent SDK a major version, or changes the check script
+  max_lines: 0
+
+lenses: # review lenses beyond baseline, brought in by changed paths
+  security:
+    - surfaces/**
+    - src/runtimes/**
+    - src/tools/**
+    - src/providers/**
+    - shared/**
+  ai:
+    - src/core/**
+    - src/context/**
+    - src/verify/**
+    - src/evals/**
+    - src/observe/**
+    - src/runtimes/**
+    - src/providers/**
+    - agents/**
+    - shared/**
+
+ux:
+  skills: []
+
+merge:
+  method: squash
+  required_checks: ['check']
+  shadow: false # true: the gate only records what it would do, and you merge everything
