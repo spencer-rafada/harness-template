@@ -164,6 +164,12 @@ export interface HookContext {
   usage: Usage;
 }
 
+/** What onFinish can say about a completed run. */
+export interface FinishSignal {
+  /** false = the run doesn't use up a question in a weekly budget (e.g. the data can't answer it). */
+  counts?: boolean;
+}
+
 /**
  * Deterministic code around the model. Return values are optional.
  * Keep hooks silent on success: only add text when it changes what the agent should do.
@@ -177,6 +183,12 @@ export interface Hooks {
   afterTool?(ctx: HookContext, record: ToolRecord): Promise<string | void> | string | void;
   /** Called on a final answer, before sensors. Return text to send back instead of finishing. */
   beforeFinish?(ctx: HookContext, answer: string): Promise<string | void> | string | void;
+  /**
+   * Called once, on the answer of a run that is about to complete (after sensors pass).
+   * If it throws, the run ends with status "error" and its message. It has no time limit of its
+   * own: until it returns, the run stays open and keeps its place in a weekly budget.
+   */
+  onFinish?(ctx: HookContext, answer: string): Promise<FinishSignal | void> | FinishSignal | void;
   /** Every trace event, for live UIs or external logging. */
   onEvent?(event: Record<string, unknown>): void;
 }
@@ -264,6 +276,8 @@ export interface RunResult {
   status: RunStatus;
   answer: string;
   reason?: string;
+  /** From onFinish: false = completed, but doesn't count toward a weekly budget. */
+  counts?: boolean;
   steps: number;
   usage: Usage;
   costUsd?: number;

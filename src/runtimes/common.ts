@@ -206,7 +206,11 @@ export function feedbackMessage(failures: string[]): string {
   return `Your answer did not pass these checks:\n${failures.join("\n")}\nFix the problems and give the final answer again.`;
 }
 
-export function finishRun(
+/**
+ * Every run ends here, once. Runs onFinish when the run would complete, then writes the result.
+ * A hook that throws is handled here because the runtimes call this outside their own try/catch.
+ */
+export async function finishRun(
   s: RunSetup,
   r: {
     status: RunStatus;
@@ -215,17 +219,30 @@ export function finishRun(
     steps: number;
     usage: Usage;
     toolRecords: ToolRecord[];
+    hookCtx: HookContext;
     pricing?: Pricing;
     /** Runtimes that report their own cost (e.g. Claude Agent SDK). */
     costUsd?: number;
   },
-): RunResult {
+): Promise<RunResult> {
+  let { status, reason } = r;
+  let counts: boolean | undefined;
+  if (status === "completed") {
+    try {
+      counts = (await s.agent.hooks?.onFinish?.(r.hookCtx, r.answer))?.counts;
+    } catch (err) {
+      status = "error";
+      reason = err instanceof Error ? err.message : String(err);
+      s.tracer.emit({ type: "error", step: r.steps, message: reason });
+    }
+  }
   const costUsd = r.costUsd ?? cost(r.usage, r.pricing);
   const result: RunResult = {
     runId: s.store.runId,
-    status: r.status,
+    status,
     answer: r.answer,
-    reason: r.reason,
+    reason,
+    counts,
     steps: r.steps,
     usage: r.usage,
     costUsd,
@@ -237,7 +254,7 @@ export function finishRun(
   };
   s.tracer.emit({
     type: "run_end",
-    status: r.status,
+    status,
     steps: r.steps,
     inputTokens: r.usage.inputTokens,
     outputTokens: r.usage.outputTokens,

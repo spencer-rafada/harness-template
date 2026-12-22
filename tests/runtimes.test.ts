@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
@@ -11,7 +11,9 @@ import {
   nativeRuntime,
   runEvals,
   staticApprover,
+  subagentTool,
   type AgentConfig,
+  type AgentRuntime,
 } from "../src/index.js";
 import { claudeAgentSdkRuntime, type ClaudeQueryFn } from "../src/runtimes/claude-agent-sdk.js";
 import { openaiAgentsRuntime, type OpenAIRunFn } from "../src/runtimes/openai-agents.js";
@@ -163,5 +165,63 @@ describe("evals across runtimes", () => {
     expect(b.passRate).toBe(1);
     expect(a.provider).toContain("native:");
     expect(b.provider).toContain("claude-agent-sdk");
+  });
+});
+
+describe("onFinish on every runtime", () => {
+  /** Each runtime gives these answers in turn: the sensor below fails any answer with "draft". */
+  const runtimes: Array<[string, (answers: string[]) => AgentRuntime]> = [
+    ["native", (answers) => nativeRuntime(new MockProvider(answers.map((text) => ({ text }))))],
+    ["claude-agent-sdk", (answers) => claudeAgentSdkRuntime({ queryFn: fakeClaude(answers).fn })],
+    [
+      "openai-agents",
+      (answers) => {
+        let i = 0;
+        return openaiAgentsRuntime({ runFn: async () => ({ finalOutput: answers[i++], history: [], rawResponses: [{ usage: {} }] }) });
+      },
+    ],
+  ];
+  const noDraft: AgentConfig["sensors"] = [
+    { name: "no-draft", kind: "computational", check: async ({ answer }) => ({ pass: !answer.includes("draft"), feedback: "Finish it." }) },
+  ];
+
+  it.each(runtimes)("%s: runs once, on the answer that passed, and can say the run doesn't count", async (_name, runtime) => {
+    const seen: string[] = [];
+    const a = agent({ sensors: noDraft, hooks: { onFinish: async (_ctx, answer) => (seen.push(answer), { counts: false }) } });
+    const r = await runtime(["draft", "final"]).run({ agent: a, task: "x", runsDir: tmp() });
+    expect(seen).toEqual(["final"]);
+    expect(r).toMatchObject({ status: "completed", answer: "final", counts: false });
+  });
+
+  it.each(runtimes)("%s: does not run when the run fails", async (_name, runtime) => {
+    let calls = 0;
+    const a = agent({ sensors: noDraft, budgets: { maxVerifyRetries: 0 }, hooks: { onFinish: () => void calls++ } });
+    const r = await runtime(["draft"]).run({ agent: a, task: "x", runsDir: tmp() });
+    expect(r.status).toBe("failed_verification");
+    expect(calls).toBe(0);
+  });
+
+  it.each(runtimes)("%s: a throw fails the run with its message and keeps the answer", async (_name, runtime) => {
+    const a = agent({ sensors: [], hooks: { onFinish: () => Promise.reject(new Error("no such player")) } });
+    const r = await runtime(["final"]).run({ agent: a, task: "x", runsDir: tmp() });
+    expect(r).toMatchObject({ status: "error", reason: "no such player", answer: "final" });
+    const events = readFileSync(r.traceFile, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+    expect(events.slice(-2)).toMatchObject([{ type: "error", message: "no such player" }, { type: "run_end", status: "error" }]);
+  });
+
+  it("a sub-agent that doesn't count leaves its parent's run alone", async () => {
+    let subFinishes = 0;
+    const child = agent({ name: "child", tools: [], sensors: [], hooks: { onFinish: () => (subFinishes++, { counts: false }) } });
+    const ask = subagentTool({ name: "ask_child", description: "Asks the child agent a question.", agent: child });
+    const provider = new MockProvider([{ toolCalls: [{ name: "ask_child", input: { task: "Find the win rate." } }] }, { text: "child answer" }, { text: "parent answer" }]);
+    const r = await nativeRuntime(provider).run({ agent: agent({ tools: [ask], sensors: [] }), task: "x", runsDir: tmp() });
+    expect(subFinishes).toBe(1);
+    expect(r).toMatchObject({ status: "completed", answer: "parent answer" });
+    expect(r.counts).toBeUndefined();
+  });
+
+  it("openai-agents: a run with no output has a blank answer", async () => {
+    const r = await openaiAgentsRuntime({ runFn: async () => ({ finalOutput: undefined, history: [], rawResponses: [] }) }).run({ agent: agent({ sensors: [] }), task: "x", runsDir: tmp() });
+    expect(r.answer).toBe("");
   });
 });

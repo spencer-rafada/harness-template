@@ -11,7 +11,7 @@
  *   │        tool calls? ──yes──► plan gate ► policy/approval ► run (timeout)
  *   │            │no                 ► offload ► loop checks ► afterTool hook ──┐
  *   │            ▼                                                              │
- *   │      beforeFinish hook + sensors pass? ──yes──► done                      │
+ *   │      beforeFinish hook + sensors pass? ──yes──► onFinish hook ► done      │
  *   │            │no (retries left)                                             │
  *   └──── feedback ◄─────────────────────────────────────────── ◄───────────────┘
  *
@@ -98,7 +98,7 @@ export async function runAgent(opts: RunOptions): Promise<RunResult> {
     depth: opts.depth,
   });
   const finish = (status: RunStatus, answer: string, reason?: string) =>
-    finishRun(s, { status, answer, reason, steps: step, usage, toolRecords, pricing: opts.pricing });
+    finishRun(s, { status, answer, reason, steps: step, usage, toolRecords, hookCtx: hookCtx(), pricing: opts.pricing });
   const save = () => store.saveState({ agent: opts.agent.name, task, messages, plan: planHolder.plan, verifyRetries });
 
   tracer.emit({ type: "run_start", agent: opts.agent.name, provider: opts.provider.id, task, resumed: Boolean(saved), depth: opts.depth ?? 0 });
