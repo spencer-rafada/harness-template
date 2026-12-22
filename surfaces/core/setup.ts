@@ -5,6 +5,7 @@
  *   HARNESS_RUNTIME            default runtime (native | claude-agent-sdk | openai-agents)
  *   HARNESS_ALLOWED_RUNTIMES   runtimes a caller may pick (comma list). Default: just the default.
  *   HARNESS_MAX_COST_PER_RUN_USD, HARNESS_MAX_STEPS_PER_RUN   server-side caps
+ *   HARNESS_MAX_QUESTIONS_PER_WEEK   ceiling for the cap in a request's weeklyBudget
  *   HARNESS_LOG=json           structured logs to stdout
  *   HARNESS_OTEL=1             OpenTelemetry spans (configure the OTel SDK in your process)
  */
@@ -34,6 +35,7 @@ export async function createManagerFromEnv(): Promise<RunManager> {
   return new RunManager({
     agents,
     caps,
+    maxQuestionsPerWeek: questionsPerWeekCap(process.env.HARNESS_MAX_QUESTIONS_PER_WEEK),
     runtimeFor: async (name) => {
       const pick = name ?? defaultRuntime;
       if (!allowed.has(pick)) throw new HttpishError(400, `Runtime "${pick}" is not allowed. Allowed: ${[...allowed].join(", ")}`);
@@ -42,4 +44,12 @@ export async function createManagerFromEnv(): Promise<RunManager> {
     },
     onEvent: exporters.length ? (e) => exporters.forEach((x) => x(e)) : undefined,
   });
+}
+
+/** Blank = no server cap. Anything else that isn't a whole number throws, so a typo can't lift the cap. */
+export function questionsPerWeekCap(value: string | undefined): number | undefined {
+  const v = value?.trim();
+  if (!v) return undefined;
+  if (!/^\d+$/.test(v)) throw new Error(`HARNESS_MAX_QUESTIONS_PER_WEEK must be a whole number, or blank for no cap. Got "${v}".`);
+  return Number(v);
 }

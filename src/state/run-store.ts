@@ -6,6 +6,7 @@
  *   plan.json        the agent's plan, when planning is on
  *   artifacts/       offloaded tool outputs, transcripts, files the agent writes
  *   result.json      final result
+ * Next to the run folders, budgets/ holds the weekly question counts (weekly-budget.ts).
  * Files are the agent's durable memory. Context is just a window onto them.
  */
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";

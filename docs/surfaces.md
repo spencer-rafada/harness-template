@@ -43,14 +43,56 @@ curl -X POST ... -d '{"approved":true}' localhost:8787/v1/runs/<runId>/approvals
 | Endpoint | What it does |
 |---|---|
 | `GET /v1/agents` | List agents and their descriptions |
-| `POST /v1/runs` | Start a run: `{agent, task, runtime?, wait?, budgets?}` |
+| `POST /v1/runs` | Start a run: `{agent, task, runtime?, wait?, budgets?, weeklyBudget?}` |
 | `GET /v1/runs/:runId` | Status, pending approvals, result |
 | `GET /v1/runs/:runId/events` | Live events (Server-Sent Events) |
 | `POST /v1/runs/:runId/approvals/:approvalId` | `{approved, note?}` |
+| `GET /v1/weekly-budget?key=&cap=&timeZone=` | Questions used and left this week |
 
 Built in: API keys, rate limit per key, max concurrent runs per key, max task length,
 callers only see their own runs, and server-side budget caps a request can lower but not raise.
 The app is Hono, so it also runs on Bun, Deno, Cloudflare Workers, or inside a Next.js route.
+
+### A question budget per team per week
+
+`budgets` limits one run. `weeklyBudget` limits how many questions a team gets answered in a week:
+
+```bash
+curl -X POST ... -d '{"agent":"example-stats","task":"...","wait":true,
+  "weeklyBudget":{"key":"team-42","cap":20,"timeZone":"America/New_York"}}' localhost:8787/v1/runs
+curl ... 'localhost:8787/v1/weekly-budget?key=team-42&cap=20&timeZone=America/New_York'
+# → {"used":6,"left":14,"cap":20,"week":"2026-12-21"}
+```
+
+- **Week:** starts Monday 00:00 in `timeZone`. `week` is that Monday's date. A run belongs to the
+  week it started in, even if it finishes after Monday 00:00.
+- **What counts:** a run that completes with an answer that isn't blank. An error, a per-run budget,
+  failed checks, or an `onFinish` hook that returns `{ counts: false }` doesn't count.
+- **Cap:** the lower of the request's `cap` and `HARNESS_MAX_QUESTIONS_PER_WEEK`.
+- **Result:** once the run ends, `result.weeklyBudget` has the same four fields. It is missing if
+  the count couldn't be saved or read; the run's events then hold the error.
+- **Refusal:** 429 with `{error, code, weeklyBudget}`, before any model call. The rate limit and
+  concurrency limit also answer 429, without a `code`.
+
+| `code` | Meaning |
+|---|---|
+| `weekly_budget_used_up` | Nothing left until Monday |
+| `weekly_budget_in_progress` | Running questions hold what is left. A place comes back if one ends without counting |
+
+Know before you rely on it:
+
+- **One server process, on a disk that is kept.** Counts are files in `.runs/budgets/`; places held
+  by running questions are in memory. Two servers can go over the cap together, and a host that
+  wipes its disk on deploy sets every team back to 0.
+- **Only requests that send `weeklyBudget` are limited.** Unknown fields are ignored, so a
+  misspelled name runs with no weekly cap. MCP and Discord runs don't send one.
+- **The key isn't tied to the API key.** Any valid API key can read or use up any team's count.
+  Give API keys only to servers you trust, and have them set `key`.
+- **The other limits are per API key.** If one key serves every team, all teams share
+  `HARNESS_MAX_CONCURRENT_RUNS` and `HARNESS_MAX_REQUESTS_PER_MINUTE`, which also covers reads of
+  `/v1/weekly-budget`.
+- **A damaged count file refuses questions** for that key with 503 and names the file, instead of
+  counting from 0.
 
 ## MCP server
 
@@ -82,6 +124,7 @@ Only the requester (or `DISCORD_APPROVER_ROLE`) can approve.
 | `HARNESS_ALLOWED_RUNTIMES` | the default | Runtimes a caller may choose |
 | `HARNESS_MAX_COST_PER_RUN_USD` | — | Cap per run (needs prices set) |
 | `HARNESS_MAX_STEPS_PER_RUN` | — | Cap per run |
+| `HARNESS_MAX_QUESTIONS_PER_WEEK` | — | Ceiling for `weeklyBudget.cap`. Startup fails if it isn't a whole number |
 | `HARNESS_MAX_CONCURRENT_RUNS` | 3 | Per API key |
 | `HARNESS_MAX_REQUESTS_PER_MINUTE` | 60 | Per API key |
 | `HARNESS_LOG=json` | off | Structured JSON logs to stdout |
@@ -113,4 +156,5 @@ long jobs, or a Next.js route in your app.
 - [ ] Risky tools behind `askFor` with a real approval channel
 - [ ] Logs or OTel exporting somewhere you look
 - [ ] Scheduled evals on (`.github/workflows/evals.yml`)
+- [ ] Using `weeklyBudget`: one server process, and `.runs/` on a disk that survives a deploy
 - [ ] Runs are kept in memory: for many servers or restarts, store run records in a database
