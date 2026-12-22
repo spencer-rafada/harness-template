@@ -139,7 +139,7 @@ Only the requester (or `DISCORD_APPROVER_ROLE`) can approve.
 | `HARNESS_RUNTIME` | `native` | Default runtime |
 | `HARNESS_ALLOWED_RUNTIMES` | the default | Runtimes a caller may choose |
 | `HARNESS_MAX_COST_PER_RUN_USD` | — | Cost cap per run. Every allowed runtime must be able to enforce it (below) |
-| `HARNESS_PRICE_INPUT_PER_MTOK`, `HARNESS_PRICE_OUTPUT_PER_MTOK` | — | USD per million tokens. `native` needs both for `result.costUsd` and for a cost cap |
+| `HARNESS_PRICE_INPUT_PER_MTOK`, `HARNESS_PRICE_OUTPUT_PER_MTOK` | — | USD per million tokens. `native` and `openai-agents` need both to report `result.costUsd`; `native` also needs both for a cost cap |
 | `HARNESS_MAX_STEPS_PER_RUN` | — | Cap per run |
 | `HARNESS_MAX_QUESTIONS_PER_WEEK` | — | Ceiling for `weeklyBudget.cap`. Startup fails if it isn't a whole number |
 | `HARNESS_MAX_CONCURRENT_RUNS` | 3 | Per API key. A run counts from its request until it ends; a start that fails gives its place back |

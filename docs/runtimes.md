@@ -70,9 +70,12 @@ const result = await runtime.run({ agent, task });
   a 400 for a run's cap. See [Server settings](surfaces.md#server-settings).
 - **On the CLI and in evals,** there is no such check. Set both prices when an agent on `native` has a cap.
 - **`native` checks before each model call,** so a run can end above its cap by the cost of its last call.
-- **What `native` counts:** the tokens of the run's own model calls, at the two prices. Cached tokens
-  count at the full input price, and the planning model at the same prices as the main one. Compaction
+- **What `native` counts:** the tokens the provider reports for the run's own model calls, at the two
+  prices. A provider that reports no usage counts as 0, so the cap needs one that does. Compaction
   summaries, sub-agent runs and `llmJudge` calls aren't counted.
+- **It is an estimate.** Every input token counts at the input price: a cached read may cost less than
+  that, and a cache write more. The planning model counts at the same prices as the main one.
+- **Sub-agents on `native`** run without prices, so a sub-agent's own `maxCostUsd` isn't applied.
 
 `costCapProblem` in `src/runtimes/index.ts` holds these rules.
 
