@@ -4,7 +4,7 @@
  *   PORT=8787
  */
 import { serve } from "@hono/node-server";
-import { createManagerFromEnv } from "../core/setup.js";
+import { createManagerFromEnv, httpLimitsFromEnv } from "../core/setup.js";
 import { createHttpApp } from "./app.js";
 
 const manager = await createManagerFromEnv();
@@ -19,8 +19,7 @@ if (!apiKeys.length) console.warn("[http] No HARNESS_API_KEYS set: auth is OFF (
 const app = createHttpApp(manager, {
   apiKeys,
   allowNoAuth: !production,
-  maxConcurrentRunsPerKey: Number(process.env.HARNESS_MAX_CONCURRENT_RUNS ?? 3),
-  maxRequestsPerMinutePerKey: Number(process.env.HARNESS_MAX_REQUESTS_PER_MINUTE ?? 60),
+  ...httpLimitsFromEnv(),
 });
 
 const port = Number(process.env.PORT ?? 8787);

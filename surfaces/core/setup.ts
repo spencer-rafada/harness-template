@@ -6,6 +6,7 @@
  *   HARNESS_ALLOWED_RUNTIMES   runtimes a caller may pick (comma list). Default: just the default.
  *   HARNESS_MAX_COST_PER_RUN_USD, HARNESS_MAX_STEPS_PER_RUN   server-side caps
  *   HARNESS_MAX_QUESTIONS_PER_WEEK   ceiling for the cap in a request's weeklyBudget
+ *   HARNESS_MAX_CONCURRENT_RUNS, HARNESS_MAX_REQUESTS_PER_MINUTE   HTTP server only, per API key
  *   HARNESS_LOG=json           structured logs to stdout
  *   HARNESS_OTEL=1             OpenTelemetry spans (configure the OTel SDK in your process)
  */
@@ -24,17 +25,13 @@ export async function createManagerFromEnv(): Promise<RunManager> {
   const allowed = new Set((process.env.HARNESS_ALLOWED_RUNTIMES || defaultRuntime).split(",").map((s) => s.trim()));
   const cache = new Map<string, AgentRuntime>();
 
-  const caps: Partial<Budgets> = {};
-  if (process.env.HARNESS_MAX_COST_PER_RUN_USD) caps.maxCostUsd = Number(process.env.HARNESS_MAX_COST_PER_RUN_USD);
-  if (process.env.HARNESS_MAX_STEPS_PER_RUN) caps.maxSteps = Number(process.env.HARNESS_MAX_STEPS_PER_RUN);
-
   const exporters: RunListener[] = [];
   if (process.env.HARNESS_LOG === "json") exporters.push(jsonLogExporter());
   if (process.env.HARNESS_OTEL === "1") exporters.push(otelExporter());
 
   return new RunManager({
     agents,
-    caps,
+    caps: runCapsFromEnv(),
     maxQuestionsPerWeek: questionsPerWeekCap(process.env.HARNESS_MAX_QUESTIONS_PER_WEEK),
     runtimeFor: async (name) => {
       const pick = name ?? defaultRuntime;
@@ -46,10 +43,37 @@ export async function createManagerFromEnv(): Promise<RunManager> {
   });
 }
 
-/** Blank = no server cap. Anything else that isn't a whole number throws, so a typo can't lift the cap. */
+/** The per-run caps. A blank setting is left out, because `capBudgets` applies every key it is given. */
+export function runCapsFromEnv(env: NodeJS.ProcessEnv = process.env): Partial<Budgets> {
+  const caps: Partial<Budgets> = {};
+  const cost = limitSetting("HARNESS_MAX_COST_PER_RUN_USD", env.HARNESS_MAX_COST_PER_RUN_USD, isAboveZero, "a number above 0, or blank for no cap");
+  const steps = limitSetting("HARNESS_MAX_STEPS_PER_RUN", env.HARNESS_MAX_STEPS_PER_RUN, isWholeFromOne, "a whole number of 1 or more, or blank for no cap");
+  if (cost !== undefined) caps.maxCostUsd = cost;
+  if (steps !== undefined) caps.maxSteps = steps;
+  return caps;
+}
+
+/** The HTTP server's limits per API key. Call it after `createManagerFromEnv`, which loads `.env`. */
+export function httpLimitsFromEnv(env: NodeJS.ProcessEnv = process.env) {
+  const rule = (fallback: number) => `a whole number of 1 or more, or blank for the default of ${fallback}`;
+  return {
+    maxConcurrentRunsPerKey: limitSetting("HARNESS_MAX_CONCURRENT_RUNS", env.HARNESS_MAX_CONCURRENT_RUNS, isWholeFromOne, rule(3)) ?? 3,
+    maxRequestsPerMinutePerKey: limitSetting("HARNESS_MAX_REQUESTS_PER_MINUTE", env.HARNESS_MAX_REQUESTS_PER_MINUTE, isWholeFromOne, rule(60)) ?? 60,
+  };
+}
+
+/** Blank = no server cap. Digits only; 0 is allowed. */
 export function questionsPerWeekCap(value: string | undefined): number | undefined {
+  return limitSetting("HARNESS_MAX_QUESTIONS_PER_WEEK", value, (v) => /^\d+$/.test(v), "a whole number, or blank for no cap");
+}
+
+const isWholeFromOne = (v: string) => Number.isInteger(Number(v)) && Number(v) >= 1;
+const isAboveZero = (v: string) => Number.isFinite(Number(v)) && Number(v) > 0;
+
+/** Blank = undefined. A value that fails `ok` throws an error naming the setting. */
+function limitSetting(name: string, value: string | undefined, ok: (v: string) => boolean, rule: string): number | undefined {
   const v = value?.trim();
   if (!v) return undefined;
-  if (!/^\d+$/.test(v)) throw new Error(`HARNESS_MAX_QUESTIONS_PER_WEEK must be a whole number, or blank for no cap. Got "${v}".`);
+  if (!ok(v)) throw new Error(`${name} must be ${rule}. Got "${v}".`);
   return Number(v);
 }
