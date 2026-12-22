@@ -29,6 +29,11 @@ The order matters: **do it by hand → write evals → build the harness → mea
 - [ ] 5–20 real tasks from Step 0 in `agents/<job>/evals/cases.json`.
 - [ ] Each case has checks on the **answer** (`contains`, `regex`, `judge`) and the **path**
       (`tool_called`, `tool_order`, `no_tool_errors`, `max_tool_calls`).
+- [ ] A check only your code can do: register it in the agent's `evalChecks` and name it in the case,
+      `{ "type": "custom", "name": "marks" }`. It returns `{ pass, feedback }`.
+- [ ] Where a person has marked the right counts, use `countsMatchMarks({ file, counts })` as that check.
+      The marks file is `{ "<case id>": { "went_b": "3 of 3" } }`. A marked count that differs or is
+      missing from the run fails; a count nobody marked is ignored.
 - [ ] Include edge cases: missing data, an unclear request, something the agent must refuse.
 
 ## Step 3 — Map the job to the harness

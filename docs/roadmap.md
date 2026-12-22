@@ -60,6 +60,7 @@ Each finding from the sources (docs/sources.md) checked against this template.
 | Pass rate, regressions | LangChain, Hamel | ✅ | `runner.ts` |
 | Repeats + flaky detection | Hamel | ✅ | `--repeat` |
 | Trajectory checks | O'Reilly | ✅ | `tool_order`, `no_tool_errors`, `max_tool_calls`, `tool_not_called` |
+| Custom checks, counts against a person's marks | — | ✅ | `evalChecks`, `marks.ts` |
 | Cost, latency, cache totals | LangChain, Manus | ✅ | eval report totals |
 | Error analysis from traces | LangChain, Hamel | ✅ | `npm run analyze` |
 | Sensor fire rate ("does it ever fire?") | Fowler | ✅ | `npm run analyze` |

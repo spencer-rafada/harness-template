@@ -74,7 +74,7 @@ docs/          playbook, framework, runtimes, surfaces, patterns, checklist, pro
 | | State | Run folder, offloaded outputs, `read_artifact`, resumable `state.json` |
 | 3 Quality | Verification | Computational + calibrated inferential sensors, `beforeFinish` hook |
 | | Observability | JSONL traces, cache hit rate, `analyze`, JSON logs, OpenTelemetry spans |
-| | Evals | Repeats, trajectory checks, ablation, totals, regressions, scheduled CI evals |
+| | Evals | Repeats, trajectory checks, custom checks, ablation, totals, regressions, scheduled CI evals |
 | | Steering | `improve` proposals, harness lint, ratchet-and-prune |
 | 4 Scale | Patterns | Ralph loop, pipelines (blueprints), model routing, sub-agents |
 | | Runtimes | Native loop, Claude Agent SDK, OpenAI Agents SDK — compare them on the same evals |
