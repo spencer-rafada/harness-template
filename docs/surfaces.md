@@ -53,6 +53,17 @@ Built in: API keys, rate limit per key, max concurrent runs per key, max task le
 callers only see their own runs, and server-side budget caps a request can lower but not raise.
 The app is Hono, so it also runs on Bun, Deno, Cloudflare Workers, or inside a Next.js route.
 
+### Structured output
+
+When an agent's `onFinish` hook returns `{ output }`, `result.output` holds it as JSON, in
+`POST /v1/runs` with `wait` and in `GET /v1/runs/:runId`. No output, no field.
+
+- `result.answer` stays the model's text, raw placeholders like `{c1}` included. The MCP server, the
+  Discord bot and the CLI show `answer`, not `output`.
+- The event stream doesn't carry the output. After `run_finished`, GET the run.
+- If the hook throws, or its output can't be written as JSON, the run ends with `status: "error"` and
+  `result.reason` says why. The HTTP status is still 200.
+
 ### A question budget per team per week
 
 `budgets` limits one run. `weeklyBudget` limits how many questions a team gets answered in a week:
@@ -67,7 +78,8 @@ curl ... 'localhost:8787/v1/weekly-budget?key=team-42&cap=20&timeZone=America/Ne
 - **Week:** starts Monday 00:00 in `timeZone`. `week` is that Monday's date. A run belongs to the
   week it started in, even if it finishes after Monday 00:00.
 - **What counts:** a run that completes with an answer that isn't blank. An error, a per-run budget,
-  failed checks, or an `onFinish` hook that returns `{ counts: false }` doesn't count.
+  failed checks, or an `onFinish` hook that returns `{ counts: false }` doesn't count. Only `answer`
+  is checked for blank: if `output` ends up empty, return `counts: false` from the hook.
 - **Cap:** the lower of the request's `cap` and `HARNESS_MAX_QUESTIONS_PER_WEEK`.
 - **Result:** once the run ends, `result.weeklyBudget` has the same four fields. It is missing if
   the count couldn't be saved or read; the run's events then say so, and the server's stderr has

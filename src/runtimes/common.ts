@@ -208,7 +208,8 @@ export function feedbackMessage(failures: string[]): string {
 
 /**
  * Every run ends here, once. Runs onFinish when the run would complete, then writes the result.
- * A hook that throws is handled here because the runtimes call this outside their own try/catch.
+ * A hook that throws, or returns an output that isn't JSON, is handled here because the runtimes
+ * call this outside their own try/catch.
  */
 export async function finishRun(
   s: RunSetup,
@@ -227,9 +228,12 @@ export async function finishRun(
 ): Promise<RunResult> {
   let { status, reason } = r;
   let counts: boolean | undefined;
+  let output: unknown;
   if (status === "completed") {
     try {
-      counts = (await s.agent.hooks?.onFinish?.(r.hookCtx, r.answer))?.counts;
+      const signal = await s.agent.hooks?.onFinish?.(r.hookCtx, r.answer, r.toolRecords);
+      output = jsonCopy(signal?.output);
+      counts = signal?.counts;
     } catch (err) {
       status = "error";
       reason = err instanceof Error ? err.message : String(err);
@@ -241,6 +245,7 @@ export async function finishRun(
     runId: s.store.runId,
     status,
     answer: r.answer,
+    output,
     reason,
     counts,
     steps: r.steps,
@@ -264,6 +269,26 @@ export async function finishRun(
   });
   s.store.writeResult(result);
   return result;
+}
+
+/** The output as its JSON. Throws, saying how to fix it, when JSON can't hold it or would drop a function, Map or Set. */
+function jsonCopy(output: unknown): unknown {
+  if (output === undefined) return undefined;
+  let problem = "it has no JSON form";
+  try {
+    const text = JSON.stringify(output, (key, value) => {
+      if (typeof value === "function" || typeof value === "symbol") throw new Error(`${key ? `"${key}"` : "it"} is a ${typeof value}`);
+      if (value instanceof Map || value instanceof Set) throw new Error(`${key ? `"${key}"` : "it"} is a ${value instanceof Map ? "Map" : "Set"}`);
+      return value;
+    });
+    if (text !== undefined) return JSON.parse(text);
+  } catch (err) {
+    problem = (err instanceof Error ? err.message : String(err)).split("\n")[0]!;
+  }
+  throw new Error(
+    `onFinish returned an output that can't be written as JSON (${problem}). Return plain data: objects, arrays, ` +
+      `strings, numbers, booleans and null. Turn a BigInt into a string or number, a Map into an object and a Set into an array, and remove cycles, functions and symbols.`,
+  );
 }
 
 export function cost(u: Usage, pricing?: Pricing): number | undefined {

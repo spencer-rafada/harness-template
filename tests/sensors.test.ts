@@ -108,6 +108,16 @@ describe("groundedClaims", () => {
       expect(r.removed).toEqual(["They win 7 rounds.", "They go B in {c1} and save 2 times."]);
     });
 
+    it("lists only the counts still in the text: one whose only sentence was removed isn't a fill", async () => {
+      const onCt: Count = { id: "c3", where: { side: "CT" }, test: { site: "A" } };
+      const gone = await fillClaims("They go B in {c1} and save 2 times. Stack B.", [countCall(goB)], opts);
+      expect(gone).toMatchObject({ text: "Stack B.", fills: [], counted: false });
+      const mixed = await fillClaims("They go B in {c1} and save 2 times. They go B in {c1}. They hold A in {c3} and win 7.", [countCall(goB), countCall(onCt)], opts);
+      expect(mixed.text).toBe("They go B in 3 of 3.");
+      expect(mixed.fills.map((f) => f.id)).toEqual(["c1"]);
+      expect(mixed.counted).toBe(true);
+    });
+
     it("removes a sentence whose placeholder has no count object", async () => {
       const r = await fillClaims("They go B in {c1}. They rush A in {c9}.", [countCall(goB)], opts);
       expect(r.text).toBe("They go B in 3 of 3.");

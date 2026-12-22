@@ -78,11 +78,12 @@ export interface ClaimRefusal {
 export interface FilledClaims {
   /** The answer with placeholders filled and every sentence holding an unfilled number removed. */
   text: string;
+  /** The filled placeholders that are in `text`. One whose every sentence was removed isn't listed. */
   fills: ClaimFill[];
   refused: ClaimRefusal[];
   /** Removed sentences, as the model wrote them. */
   removed: string[];
-  /** True when at least one placeholder was filled. False means no number in the answer was counted. */
+  /** True when `text` has at least one filled placeholder. False means no number in it was counted. */
   counted: boolean;
 }
 
@@ -166,19 +167,20 @@ export async function fillClaims<C>(answer: string, toolRecords: ToolRecord[], o
     const kept = body.split(/(?<=[.!?])\s+/).filter(keep);
     if (kept.length) lines.push(marker + kept.join(" "));
   }
-  const text = lines
+  const kept = lines
     .join("\n")
     .replace(/\n{3,}/g, "\n\n")
-    .trim()
-    .replace(PLACEHOLDER, (m, id: string) => fills.get(id)?.text ?? m);
+    .trim();
+  const text = kept.replace(PLACEHOLDER, (m, id: string) => fills.get(id)?.text ?? m);
+  const shown = [...fills.values()].filter((f) => kept.includes(`{${f.id}}`));
 
-  return { text, fills: [...fills.values()], refused, removed, counted: fills.size > 0 };
+  return { text, fills: shown, refused, removed, counted: shown.length > 0 };
 }
 
 /**
  * Sensor form of `fillClaims`: fails, with feedback for the model, when a count was refused or a
  * sentence would be removed. Passing does not change the answer: the run still finishes with the
- * model's text, placeholders included. Call `fillClaims` on the final answer to get the text to show.
+ * model's text, placeholders included. Call `fillClaims` in `onFinish` and return the text as `output`.
  */
 export function groundedClaims<C>(opts: GroundedClaimsOptions<C>): Sensor {
   return {

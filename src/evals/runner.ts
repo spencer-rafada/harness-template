@@ -27,8 +27,12 @@ const Check = z.discriminatedUnion("type", [
   z.object({ type: z.literal("max_tool_calls"), value: z.number() }),
   z.object({ type: z.literal("max_steps"), value: z.number() }),
   z.object({ type: z.literal("judge"), rubric: z.string() }),
+  /** Runs the check the agent registered under this name in `evalChecks`. */
+  z.object({ type: z.literal("custom"), name: z.string() }),
 ]);
 type Check = z.infer<typeof Check>;
+type CustomCheck = Extract<Check, { type: "custom" }>;
+type BuiltInCheck = Exclude<Check, CustomCheck>;
 
 export const EvalCase = z.object({
   id: z.string(),
@@ -142,7 +146,10 @@ export async function runEvals(opts: {
         : await runAgent({ ...opts.runOptions, provider: opts.provider!, agent, task: c.task, pricing: opts.pricing, runsDir: opts.runsDir });
       const failedChecks: string[] = [];
       for (const check of c.checks) {
-        if (!(await runCheck(check, result, c.task, opts.judge))) failedChecks.push(describe(check));
+        if (check.type === "custom") {
+          const problem = await runCustomCheck(check, result, c, agent);
+          if (problem) failedChecks.push(`custom:${check.name}: ${problem}`);
+        } else if (!(await runCheck(check, result, c.task, opts.judge))) failedChecks.push(describe(check));
       }
       trials.push({
         pass: failedChecks.length === 0,
@@ -215,7 +222,28 @@ export async function runEvals(opts: {
   return report;
 }
 
-async function runCheck(check: Check, r: RunResult, task: string, judge?: ModelProvider): Promise<boolean> {
+/** Why the agent has no eval check with this name and how to fix it, or undefined when it has one. */
+export function missingEvalCheck(agent: AgentConfig, name: string): string | undefined {
+  const checks = agent.evalChecks ?? {};
+  if (Object.hasOwn(checks, name)) return undefined;
+  return `no eval check named "${name}". Add it to evalChecks in the agent's config, or fix the name (registered: ${Object.keys(checks).join(", ") || "none"})`;
+}
+
+/** Returns what went wrong, or undefined on a pass. A check that throws or returns no result fails. */
+async function runCustomCheck(check: CustomCheck, result: RunResult, c: EvalCase, agent: AgentConfig): Promise<string | undefined> {
+  const missing = missingEvalCheck(agent, check.name);
+  if (missing) return missing;
+  try {
+    const r = await agent.evalChecks![check.name]!({ caseId: c.id, task: c.task, result });
+    if (r?.pass === true) return undefined;
+    return r?.feedback || "failed without saying why. Return { pass, feedback } from the check";
+  } catch (err) {
+    const run = `status ${result.status}${result.reason ? `, ${result.reason}` : ""}`;
+    return `the check threw: ${err instanceof Error ? err.message : err}. Fix the check, or the run it scored (${run})`;
+  }
+}
+
+async function runCheck(check: BuiltInCheck, r: RunResult, task: string, judge?: ModelProvider): Promise<boolean> {
   const tools = r.toolRecords.map((t) => t.name);
   switch (check.type) {
     case "contains":
@@ -256,7 +284,7 @@ async function runCheck(check: Check, r: RunResult, task: string, judge?: ModelP
   }
 }
 
-function describe(c: Check): string {
+function describe(c: BuiltInCheck): string {
   switch (c.type) {
     case "contains":
     case "not_contains":

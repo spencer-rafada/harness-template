@@ -6,7 +6,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentConfig } from "../core/types.js";
 import { loadSkills } from "../context/skills.js";
-import { loadCases } from "../evals/runner.js";
+import { loadCases, missingEvalCheck } from "../evals/runner.js";
 import { toSpec } from "../tools/registry.js";
 
 export interface LintIssue {
@@ -64,6 +64,10 @@ export function lintAgent(agent: AgentConfig, opts: { isTemplate?: boolean } = {
       for (const c of cases) {
         if (ids.has(c.id)) add("error", `duplicate eval id ${c.id}`);
         ids.add(c.id);
+        for (const check of c.checks) {
+          const missing = check.type === "custom" && missingEvalCheck(agent, check.name);
+          if (missing) add("error", `eval case ${c.id}: ${missing}`);
+        }
       }
       if (!opts.isTemplate && cases.length < 5) add("warn", `${cases.length} eval cases. Aim for 5–20 real tasks, including edge cases.`);
       if (!opts.isTemplate && !cases.some((c) => c.tags?.includes("smoke"))) add("warn", 'no eval case tagged "smoke". Tag 2–5 fast, important cases; CI runs them on every pull request.');

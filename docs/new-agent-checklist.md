@@ -7,6 +7,7 @@ For every later agent: reuse `shared/` first; add agent tools only for what is u
 
 ## Stage 1 — Core
 - [ ] **Task spec.** Write 5–20 real tasks in `evals/cases.json`, with checks. Include edge cases (no data, ambiguous ask).
+- [ ] If a person has marked the right counts, check against them with `countsMatchMarks` (`docs/playbook.md`, Step 2).
 - [ ] **Size it.** Place the agent on the action × context grid (`docs/framework.md`).
 - [ ] **Tools.** Start with 2–5. Each has a clear name, description, example input, and zod schema.
 - [ ] Tool errors say how to fix the problem.

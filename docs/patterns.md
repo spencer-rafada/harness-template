@@ -48,10 +48,11 @@ await pipeline({ provider, steps: [
 | Technique | Here |
 |---|---|
 | Computational checks, silent on pass | `groundedNumbers`, `requirePattern`, `answerLength`, custom sensors |
-| Numbers filled by code, not the model | `groundedClaims({ run, decided })` fails while a placeholder like `{c1}` is unbound or refused, or a sentence holds a number no count filled; `fillClaims` returns the answer with each placeholder replaced by "N of M" and those sentences removed. The run still finishes with the model's text, so call `fillClaims` on it before showing it |
+| Numbers filled by code, not the model | `groundedClaims({ run, decided })` fails while a placeholder like `{c1}` is unbound or refused, or a sentence holds a number no count filled; `fillClaims` returns the answer with each placeholder replaced by "N of M" and those sentences removed. The run's `answer` stays the model's text, so call `fillClaims` in `onFinish` and return the filled text as `output` |
 | Inferential judge, separate model, calibrated | `llmJudge({ judge, rubric, examples })` |
 | Hooks as checks | `hooks.afterTool`, `hooks.beforeFinish` |
-| Code on the finished answer | `hooks.onFinish`: runs once, after the checks pass. Return `{ counts: false }` when the run shouldn't use up a question in a [weekly budget](surfaces.md#a-question-budget-per-team-per-week); a throw fails the run with its message |
+| Code on the finished answer | `hooks.onFinish(ctx, answer, toolRecords)`: runs once, after the checks pass. Return `{ output }` to give the run a structured result ([over HTTP](surfaces.md#structured-output) too), and `{ counts: false }` when the run shouldn't use up a question in a [weekly budget](surfaces.md#a-question-budget-per-team-per-week); a throw fails the run with its message |
+| Counts checked against a person's marks | `countsMatchMarks({ file, counts })` in `evalChecks`, named by an eval case |
 | Loop detection | same input (`loopThreshold`) and same tool (`maxCallsPerTool`) |
 | Budget warnings | `warnAtFraction` |
 | Keep errors in context | Tool errors stay in history; never retried silently |

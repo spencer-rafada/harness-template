@@ -2,7 +2,7 @@
  * Module: state.
  * Each run gets a folder: .runs/<runId>/
  *   trace.jsonl      every event (observability)
- *   state.json       task, messages, plan — saved every step so a run can be resumed
+ *   state.json       task, messages, tool records, plan — saved every step so a run can be resumed
  *   plan.json        the agent's plan, when planning is on
  *   artifacts/       offloaded tool outputs, transcripts, files the agent writes
  *   result.json      final result
@@ -13,13 +13,15 @@ import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { join, resolve, relative, sep } from "node:path";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import type { Message, Plan } from "../core/types.js";
+import type { Message, Plan, ToolRecord } from "../core/types.js";
 import { defineTool } from "../tools/registry.js";
 
 export interface RunState {
   agent: string;
   task: string;
   messages: Message[];
+  /** The calls of every finished tool step, kept even when `messages` is compacted. Missing in files saved before this field existed. */
+  toolRecords?: ToolRecord[];
   plan?: Plan;
   verifyRetries: number;
 }
