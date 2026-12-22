@@ -6,12 +6,12 @@
  * - Streams each run's events to subscribers (SSE, chat message edits).
  * - Turns "ask a human" policy decisions into pending approvals a surface can resolve
  *   (a button, an API call). Unanswered approvals are rejected after a timeout.
- * - Applies server-side caps every request must stay under.
+ * - Gives each run the lowest cost, step and time limit set by its agent, its request and the server.
  * - Refuses a run whose cost cap its runtime can't enforce.
  * - Refuses a run over its weekly budget, and counts the ones that end with an answer.
  */
 import { randomUUID } from "node:crypto";
-import type { AgentConfig, ApprovalRequest, Approver, Budgets, RunResult } from "../../src/core/types.js";
+import { DEFAULT_BUDGETS, type AgentConfig, type ApprovalRequest, type Approver, type Budgets, type RunResult } from "../../src/core/types.js";
 import type { Pricing } from "../../src/providers/index.js";
 import { costCapProblem } from "../../src/runtimes/index.js";
 import type { AgentRuntime } from "../../src/runtimes/types.js";
@@ -47,7 +47,7 @@ export interface RunManagerOptions {
   /** Pick the runtime for a run. `name` is what the caller asked for (or undefined). */
   runtimeFor(name?: string): AgentRuntime | Promise<AgentRuntime>;
   runsDir?: string;
-  /** Hard caps every run must stay under (e.g. maxCostUsd per request). */
+  /** The server's limits for every run (e.g. maxCostUsd). They can lower a run's limits, never raise them. */
   caps?: Partial<Budgets>;
   /** Model prices, passed to every run. The native runtime needs them for `costUsd` and `maxCostUsd`. */
   pricing?: Pricing;
@@ -94,9 +94,9 @@ export class RunManager {
     const agent = this.opts.agents[req.agent];
     if (!agent) throw new HttpishError(404, `Unknown agent "${req.agent}". Available: ${Object.keys(this.opts.agents).join(", ")}`);
     const runtime = await this.opts.runtimeFor(req.runtime);
-    const budgets = capBudgets(req.budgets, this.opts.caps);
+    const budgets = capBudgets(req.budgets, this.opts.caps, agent.budgets);
     // Before `admit`, so a refused request holds no place in the weekly budget.
-    this.checkCostCap(runtime, budgets.maxCostUsd ?? agent.budgets?.maxCostUsd);
+    this.checkCostCap(runtime, budgets.maxCostUsd);
     const place = req.weeklyBudget && this.admit(req.weeklyBudget);
     const runId = newRunId();
     const record: RunRecord = {
@@ -281,14 +281,29 @@ export class RunManager {
   }
 }
 
-/** Requests may lower budgets, never raise them above the server caps. */
-export function capBudgets(requested: Partial<Budgets> = {}, caps: Partial<Budgets> = {}): Partial<Budgets> {
+/**
+ * The budgets to start a run with. Cost, steps, time and any other key in `caps` get the lowest value
+ * set by the agent, the request and the server. When only the server sets one, the default counts too,
+ * so a cap never raises it. 0 counts as the lowest value, also for a budget where 0 means off.
+ * The rest of the request's budgets pass through.
+ * A limit nobody sets is left out: the runtime would let an `undefined` replace the agent's or the default.
+ */
+export function capBudgets(requested: Partial<Budgets> = {}, caps: Partial<Budgets> = {}, agent: Partial<Budgets> = {}): Partial<Budgets> {
   const out: Partial<Budgets> = { ...requested };
-  for (const [k, cap] of Object.entries(caps) as Array<[keyof Budgets, number]>) {
-    const want = out[k];
-    out[k] = (want === undefined ? cap : Math.min(want as number, cap)) as never;
+  const keys = new Set(["maxCostUsd", "maxSteps", "maxWallClockMs", ...Object.keys(caps)] as Array<keyof Budgets>);
+  for (const key of keys) {
+    const own = lowest(requested[key], agent[key]);
+    const cap = caps[key];
+    const limit = cap === undefined ? own : lowest(own ?? DEFAULT_BUDGETS[key], cap);
+    if (limit === undefined) delete out[key];
+    else out[key] = limit;
   }
   return out;
+}
+
+function lowest(...values: Array<number | undefined>): number | undefined {
+  const set = values.filter((v) => v !== undefined);
+  return set.length ? Math.min(...set) : undefined;
 }
 
 export class HttpishError extends Error {

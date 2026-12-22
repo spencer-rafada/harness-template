@@ -50,7 +50,8 @@ curl -X POST ... -d '{"approved":true}' localhost:8787/v1/runs/<runId>/approvals
 | `GET /v1/weekly-budget?key=&cap=&timeZone=` | Questions used and left this week |
 
 Built in: API keys, rate limit per key, max concurrent runs per key, max task length,
-callers only see their own runs, and server-side budget caps a request can lower but not raise.
+callers only see their own runs, and cost, step and time limits: a request can lower the ones the agent
+or the server sets, but not raise them ([lowest value](#server-settings)).
 The API names each caller by a SHA-256 hash of its full API key, so run records don't hold the key.
 The app is Hono, so it also runs on Bun, Deno, Cloudflare Workers, or inside a Next.js route.
 
@@ -138,9 +139,10 @@ Only the requester (or `DISCORD_APPROVER_ROLE`) can approve.
 | `HARNESS_API_KEYS` | — | Comma list. Required when `NODE_ENV=production` |
 | `HARNESS_RUNTIME` | `native` | Default runtime |
 | `HARNESS_ALLOWED_RUNTIMES` | the default | Runtimes a caller may choose |
-| `HARNESS_MAX_COST_PER_RUN_USD` | — | Cost cap per run. Every allowed runtime must be able to enforce it (below) |
+| `HARNESS_MAX_COST_PER_RUN_USD` | — | Cost limit per run (lowest value, below). Every allowed runtime must be able to enforce it (below) |
 | `HARNESS_PRICE_INPUT_PER_MTOK`, `HARNESS_PRICE_OUTPUT_PER_MTOK` | — | USD per million tokens. `native` and `openai-agents` need both to report `result.costUsd`; `native` also needs both for a cost cap |
-| `HARNESS_MAX_STEPS_PER_RUN` | — | Cap per run |
+| `HARNESS_MAX_STEPS_PER_RUN` | — | Step limit per run (lowest value, below) |
+| `HARNESS_MAX_SECONDS_PER_RUN` | — | Time limit per run, in seconds (lowest value, below) |
 | `HARNESS_MAX_QUESTIONS_PER_WEEK` | — | Ceiling for `weeklyBudget.cap`. Startup fails if it isn't a whole number |
 | `HARNESS_MAX_CONCURRENT_RUNS` | 3 | Per API key. A run counts from its request until it ends; a start that fails gives its place back |
 | `HARNESS_MAX_REQUESTS_PER_MINUTE` | 60 | Per API key |
@@ -148,9 +150,17 @@ Only the requester (or `DISCORD_APPROVER_ROLE`) can approve.
 | `HARNESS_OTEL=1` | off | OpenTelemetry spans (set up the OTel SDK + exporter in your process) |
 
 The `HARNESS_MAX_*` settings in this table are checked at startup: a bad value stops it with an error
-naming the setting. Cost takes a number above 0. Steps, concurrent runs and requests per minute take a
-whole number of 1 or more. Blank means the default. Only the HTTP server
-reads the limits on concurrent runs and requests per minute.
+naming the setting. Cost takes a number above 0. Steps, seconds, concurrent runs and requests per minute
+take a whole number of 1 or more. Blank means the default in the table; for the settings with a —, that
+is no server limit. Only the HTTP server reads the limits on concurrent runs and requests per minute.
+
+**Lowest value:** for cost, steps and time, a run started through a surface gets the lowest value set by
+the agent (`budgets` in its config), the request (`budgets.maxCostUsd`, `maxSteps`, `maxWallClockMs`) and
+the server. When neither the agent nor the request sets steps or time, the template's default (25 steps,
+5 minutes) applies, and the server's value can only lower it. There is no default cost limit.
+
+**Time limit:** `native` checks it before each step's model call, not during one. `claude-agent-sdk` and
+`openai-agents` signal the SDK to stop when a timer reaches it.
 
 **Cost cap:** `native` enforces it when both prices are set to numbers above 0. `claude-agent-sdk`
 enforces it without prices. `openai-agents` doesn't enforce one.
@@ -184,7 +194,7 @@ long jobs, or a Next.js route in your app.
 ## Before you go live
 
 - [ ] API keys set; `NODE_ENV=production`
-- [ ] Budget caps set (`HARNESS_MAX_COST_PER_RUN_USD`, `HARNESS_MAX_STEPS_PER_RUN`)
+- [ ] Budget caps set (`HARNESS_MAX_COST_PER_RUN_USD`, `HARNESS_MAX_STEPS_PER_RUN`, `HARNESS_MAX_SECONDS_PER_RUN`)
 - [ ] Risky tools behind `askFor` with a real approval channel
 - [ ] Logs or OTel exporting somewhere you look
 - [ ] Scheduled evals on (`.github/workflows/evals.yml`)

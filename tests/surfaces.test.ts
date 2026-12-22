@@ -5,12 +5,14 @@ import { join } from "node:path";
 import { z } from "zod";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { MockProvider, askFor, defineTool, fillClaims, nativeRuntime, type AgentConfig, type AgentRuntime, type RunResult } from "../src/index.js";
+import { DEFAULT_BUDGETS, MockProvider, askFor, defineTool, fillClaims, nativeRuntime, type AgentConfig, type AgentRuntime, type Budgets, type RunResult } from "../src/index.js";
 import { jsonLogExporter } from "../src/observe/exporters.js";
 import { RunManager, capBudgets, type RunManagerOptions } from "../surfaces/core/run-manager.js";
+import { runCapsFromEnv } from "../surfaces/core/setup.js";
 import { createHttpApp } from "../surfaces/http/app.js";
 import { createMcpServer } from "../surfaces/mcp/server.js";
 import { claudeAgentSdkRuntime, type ClaudeQueryFn } from "../src/runtimes/claude-agent-sdk.js";
+import { setupRun } from "../src/runtimes/common.js";
 import { openaiAgentsRuntime } from "../src/runtimes/openai-agents.js";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "harness-surf-"));
@@ -76,6 +78,101 @@ describe("RunManager", () => {
     await (await m.start({ agent: "support", task: "hello" })).done;
     expect(lines.some((l) => JSON.parse(l).type === "run_end")).toBe(true);
     expect(JSON.parse(lines[0]!).runId).toBeTruthy();
+  });
+});
+
+describe("limits per run", () => {
+  // Made-up prices. MockProvider reports 100 input and 20 output tokens a call, so each call costs $0.12.
+  const pricing = { inputPerMTok: 1000, outputPerMTok: 1000 };
+  type Limits = Partial<Budgets>;
+
+  /** The budgets a run ends up with, after the runtime adds the agent's own and the defaults. */
+  async function effective({ agent, request, server }: { agent?: Limits; request?: Limits; server?: Limits }): Promise<Budgets> {
+    let seen: Budgets | undefined;
+    const run = vi.fn<AgentRuntime["run"]>(async (o) => {
+      seen = setupRun(o).budgets;
+      throw new Error("the budgets are all this test needs");
+    });
+    const m = manager([], { agents: { support: { ...support, budgets: agent } }, caps: server, pricing, runtimeFor: () => ({ id: "native:x", run }) });
+    await (await m.start({ agent: "support", task: "x", budgets: request })).done;
+    return seen!;
+  }
+
+  describe.each([
+    { key: "maxCostUsd", low: 0.1, mid: 0.2, high: 0.5 },
+    { key: "maxSteps", low: 10, mid: 15, high: 100 },
+    { key: "maxWallClockMs", low: 1000, mid: 2000, high: 900_000 },
+  ] as const)("$key", ({ key, low, mid, high }) => {
+    it.each([
+      ["the agent's, below the request's and the server's", { agent: low, request: mid, server: high }],
+      ["the agent's, below the request's", { agent: low, request: high }],
+      ["the agent's, below the server's", { agent: low, server: high }],
+      ["the request's, below the server's and the agent's", { agent: high, request: low, server: mid }],
+      ["the server's, below the agent's and the request's", { agent: mid, request: high, server: low }],
+      ["the server's, when nothing else is set", { server: low }],
+    ])("is the lowest: %s", async (_, from) => {
+      const limits = Object.fromEntries(Object.entries(from).map(([source, value]) => [source, { [key]: value }]));
+      expect((await effective(limits))[key]).toBe(low);
+    });
+
+    it("keeps the agent's when the request has the key without a value", async () => {
+      expect((await effective({ agent: { [key]: low }, request: { [key]: undefined } }))[key]).toBe(low);
+    });
+
+    it("keeps a request above the default when the agent sets none", async () => {
+      expect((await effective({ request: { [key]: high } }))[key]).toBe(high);
+      expect((await effective({ request: { [key]: high }, server: { [key]: high * 2 } }))[key]).toBe(high);
+    });
+  });
+
+  it.each(["maxSteps", "maxWallClockMs"] as const)("a server value above the default doesn't raise %s", async (key) => {
+    const usual = DEFAULT_BUDGETS[key];
+    expect((await effective({ server: { [key]: usual * 2 } }))[key]).toBe(usual);
+    expect((await effective({ request: { [key]: undefined }, server: { [key]: usual * 2 } }))[key]).toBe(usual);
+  });
+
+  it("has the defaults and no cost cap when nothing is set", async () => {
+    expect(await effective({})).toStrictEqual(DEFAULT_BUDGETS);
+  });
+
+  it("a server value for another budget doesn't raise the agent's", async () => {
+    const server = { maxInputTokens: 9000 };
+    expect((await effective({ agent: { maxInputTokens: 5000 }, server })).maxInputTokens).toBe(5000);
+    expect((await effective({ server })).maxInputTokens).toBe(9000);
+  });
+
+  it("passes a request's other budgets through", async () => {
+    const other = { warnAtFraction: 0.9, maxVerifyRetries: 5 };
+    expect(await effective({ agent: { warnAtFraction: 0, maxVerifyRetries: 1 }, request: other })).toMatchObject(other);
+  });
+
+  it.each([
+    ["longer than HARNESS_MAX_SECONDS_PER_RUN gets the server's limit", 600_000, 60_000],
+    ["shorter than HARNESS_MAX_SECONDS_PER_RUN keeps its own", 30_000, 30_000],
+  ])("a request %s", async (_, maxWallClockMs, expected) => {
+    const server = runCapsFromEnv({ HARNESS_MAX_SECONDS_PER_RUN: "60" });
+    expect((await effective({ request: { maxWallClockMs }, server })).maxWallClockMs).toBe(expected);
+  });
+
+  it.each<[string, Limits, Limits, string]>([
+    ["steps", { maxSteps: 1 }, { maxSteps: 50 }, "max steps (1)"],
+    ["cost", { maxCostUsd: 0.1 }, { maxCostUsd: 50 }, "max cost ($0.1)"],
+    ["time", { maxWallClockMs: 20 }, { maxWallClockMs: 60_000 }, "max time (20ms)"],
+  ])("a native run stops at the agent's lower limit on %s", async (_, own, higher, reason) => {
+    const wait = defineTool({
+      name: "wait",
+      description: "Waits a moment before it answers.",
+      input: z.object({}),
+      readOnly: true,
+      async run() {
+        await new Promise((resolve) => setTimeout(resolve, 60));
+        return "waited";
+      },
+    });
+    const waiter: AgentConfig = { name: "waiter", instructions: "Wait.", tools: [wait], sensors: [], budgets: own };
+    const m = manager([{ toolCalls: [{ name: "wait", input: {} }] }, { text: "Done." }], { agents: { waiter }, caps: higher, pricing });
+    const result = await (await m.start({ agent: "waiter", task: "x", budgets: higher })).done;
+    expect(result).toMatchObject({ status: "budget_exceeded", reason });
   });
 });
 

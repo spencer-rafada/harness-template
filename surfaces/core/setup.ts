@@ -4,7 +4,7 @@
  *
  *   HARNESS_RUNTIME            default runtime (native | claude-agent-sdk | openai-agents)
  *   HARNESS_ALLOWED_RUNTIMES   runtimes a caller may pick (comma list). Default: just the default.
- *   HARNESS_MAX_COST_PER_RUN_USD, HARNESS_MAX_STEPS_PER_RUN   server-side caps
+ *   HARNESS_MAX_COST_PER_RUN_USD, HARNESS_MAX_STEPS_PER_RUN, HARNESS_MAX_SECONDS_PER_RUN   server-side caps
  *   HARNESS_PRICE_INPUT_PER_MTOK, HARNESS_PRICE_OUTPUT_PER_MTOK   native needs both for a cost cap
  *   HARNESS_MAX_QUESTIONS_PER_WEEK   ceiling for the cap in a request's weeklyBudget
  *   HARNESS_MAX_CONCURRENT_RUNS, HARNESS_MAX_REQUESTS_PER_MINUTE   HTTP server only, per API key
@@ -62,13 +62,15 @@ function checkCostCap(allowed: Set<string>, pricing: Pricing | undefined) {
   }
 }
 
-/** The per-run caps. A blank setting is left out, because `capBudgets` applies every key it is given. */
+/** The per-run caps. A blank setting is left out. */
 export function runCapsFromEnv(env: NodeJS.ProcessEnv = process.env): Partial<Budgets> {
   const caps: Partial<Budgets> = {};
   const cost = limitSetting("HARNESS_MAX_COST_PER_RUN_USD", env.HARNESS_MAX_COST_PER_RUN_USD, isAboveZero, "a number above 0, or blank for no cap");
   const steps = limitSetting("HARNESS_MAX_STEPS_PER_RUN", env.HARNESS_MAX_STEPS_PER_RUN, isWholeFromOne, "a whole number of 1 or more, or blank for no cap");
+  const seconds = limitSetting("HARNESS_MAX_SECONDS_PER_RUN", env.HARNESS_MAX_SECONDS_PER_RUN, isWholeFromOne, "a whole number of 1 or more, or blank for no cap");
   if (cost !== undefined) caps.maxCostUsd = cost;
   if (steps !== undefined) caps.maxSteps = steps;
+  if (seconds !== undefined) caps.maxWallClockMs = seconds * 1000;
   return caps;
 }
 

@@ -13,6 +13,7 @@ import { createManagerFromEnv, httpLimitsFromEnv, questionsPerWeekCap, runCapsFr
 
 const COST = "HARNESS_MAX_COST_PER_RUN_USD";
 const STEPS = "HARNESS_MAX_STEPS_PER_RUN";
+const SECONDS = "HARNESS_MAX_SECONDS_PER_RUN";
 const CONCURRENT = "HARNESS_MAX_CONCURRENT_RUNS";
 const REQUESTS = "HARNESS_MAX_REQUESTS_PER_MINUTE";
 const RUNTIME = "HARNESS_RUNTIME";
@@ -24,9 +25,16 @@ const noRuntimeOrPrices = { [RUNTIME]: "", [ALLOWED]: "", [PRICE_IN]: "", [PRICE
 // Made-up prices.
 const prices = { [PRICE_IN]: "3", [PRICE_OUT]: "5" };
 
+/** The cap is in ms. Unset stays undefined. */
+const readSeconds = (v?: string) => {
+  const ms = runCapsFromEnv({ [SECONDS]: v }).maxWallClockMs;
+  return ms === undefined ? undefined : ms / 1000;
+};
+
 const settings = [
   { name: COST, read: (v?: string) => runCapsFromEnv({ [COST]: v }).maxCostUsd, unset: undefined },
   { name: STEPS, read: (v?: string) => runCapsFromEnv({ [STEPS]: v }).maxSteps, unset: undefined },
+  { name: SECONDS, read: readSeconds, unset: undefined },
   { name: CONCURRENT, read: (v?: string) => httpLimitsFromEnv({ [CONCURRENT]: v }).maxConcurrentRunsPerKey, unset: 3 },
   { name: REQUESTS, read: (v?: string) => httpLimitsFromEnv({ [REQUESTS]: v }).maxRequestsPerMinutePerKey, unset: 60 },
 ];
@@ -60,10 +68,11 @@ describe("limit settings", () => {
   });
 
   it("leaves a request's own budgets as they are when no cap is set", () => {
-    const blank = { [COST]: "", [STEPS]: "  " };
+    const blank = { [COST]: "", [STEPS]: "  ", [SECONDS]: "" };
     expect(runCapsFromEnv({})).toStrictEqual({});
     expect(runCapsFromEnv(blank)).toStrictEqual({});
-    expect(capBudgets({ maxSteps: 5, maxCostUsd: 1 }, runCapsFromEnv(blank))).toStrictEqual({ maxSteps: 5, maxCostUsd: 1 });
+    const request = { maxSteps: 5, maxCostUsd: 1, maxWallClockMs: 900_000 };
+    expect(capBudgets(request, runCapsFromEnv(blank))).toStrictEqual(request);
   });
 
   it("words the weekly cap's error the same way", () => {
@@ -77,17 +86,17 @@ describe("createManagerFromEnv", () => {
   afterEach(() => vi.unstubAllEnvs());
 
   const stub = (env: Record<string, string>) => {
-    for (const [k, v] of Object.entries({ [COST]: "", [STEPS]: "", HARNESS_MAX_QUESTIONS_PER_WEEK: "", ...noRuntimeOrPrices, ...env })) vi.stubEnv(k, v);
+    for (const [k, v] of Object.entries({ [COST]: "", [STEPS]: "", [SECONDS]: "", HARNESS_MAX_QUESTIONS_PER_WEEK: "", ...noRuntimeOrPrices, ...env })) vi.stubEnv(k, v);
   };
 
-  it.each([COST, STEPS])("rejects when %s isn't a valid number", async (name) => {
+  it.each([COST, STEPS, SECONDS])("rejects when %s isn't a valid number", async (name) => {
     stub({ [name]: "three" });
     await expect(createManagerFromEnv()).rejects.toThrow(`${name} must be`);
   });
 
   it("gives the caps to the run manager", async () => {
-    stub({ [COST]: "0.5", [STEPS]: "10", ...prices });
-    expect((await createManagerFromEnv())["opts"].caps).toStrictEqual({ maxCostUsd: 0.5, maxSteps: 10 });
+    stub({ [COST]: "0.5", [STEPS]: "10", [SECONDS]: "90", ...prices });
+    expect((await createManagerFromEnv())["opts"].caps).toStrictEqual({ maxCostUsd: 0.5, maxSteps: 10, maxWallClockMs: 90_000 });
   });
 
   it("gives the prices to the run manager", async () => {
