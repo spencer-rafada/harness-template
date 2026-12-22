@@ -219,6 +219,7 @@ describe("HTTP surface", () => {
       expect(run).toHaveBeenCalledTimes(1);
     });
 
+    // The next tests use a limit of 2 with another run still going: at 1, giving back two places looks the same as giving back one.
     it.each([
       { why: "the agent is unknown", body: { ...task, agent: "nobody" }, status: 404, answer: { error: expect.stringContaining('Unknown agent "nobody"') } },
       {
@@ -228,11 +229,12 @@ describe("HTTP surface", () => {
         answer: { code: "weekly_budget_used_up" },
       },
       { why: "the runtime can't be created", body: { ...task, runtime: "broken" }, status: 500, answer: { error: "Internal error" } },
-    ])("gives the place back when a start fails because $why", async ({ body, status, answer }) => {
+    ])("gives back exactly one place when a start fails because $why", async ({ body, status, answer }) => {
       const app = appWith(async (name) => {
         if (name === "broken") throw new Error("no such runtime");
         return neverEnds;
-      }, 1);
+      }, 2);
+      expect((await post(app, task)).status).toBe(202);
       const failed = await post(app, body);
       expect(failed.status).toBe(status);
       expect(await failed.json()).toMatchObject(answer);
@@ -240,7 +242,6 @@ describe("HTTP surface", () => {
       expect((await post(app, task)).status).toBe(429);
     });
 
-    // A limit of 2 with another run still going: at 1, giving back two places looks the same as giving back one.
     it.each([
       { ending: "an answer", wait: true, status: 200 },
       { ending: "an answer", wait: false, status: 202 },
