@@ -50,8 +50,8 @@ curl -X POST ... -d '{"approved":true}' localhost:8787/v1/runs/<runId>/approvals
 | `GET /v1/weekly-budget?key=&cap=&timeZone=` | Questions used and left this week |
 
 Built in: API keys, rate limit per key, max concurrent runs per key, max task length,
-callers only see their own runs, and limits on cost, steps and time that a request can lower but not raise
-([lowest value](#server-settings)).
+callers only see their own runs, and cost, step and time limits: a request can lower the ones the agent
+or the server sets, but not raise them ([lowest value](#server-settings)).
 The API names each caller by a SHA-256 hash of its full API key, so run records don't hold the key.
 The app is Hono, so it also runs on Bun, Deno, Cloudflare Workers, or inside a Next.js route.
 
@@ -158,6 +158,9 @@ is no server limit. Only the HTTP server reads the limits on concurrent runs and
 the agent (`budgets` in its config), the request (`budgets.maxCostUsd`, `maxSteps`, `maxWallClockMs`) and
 the server. When neither the agent nor the request sets steps or time, the template's default (25 steps,
 5 minutes) applies, and the server's value can only lower it. There is no default cost limit.
+
+**Time limit:** `native` checks it before each step's model call, not during one. `claude-agent-sdk` and
+`openai-agents` signal the SDK to stop when a timer reaches it.
 
 **Cost cap:** `native` enforces it when both prices are set to numbers above 0. `claude-agent-sdk`
 enforces it without prices. `openai-agents` doesn't enforce one.

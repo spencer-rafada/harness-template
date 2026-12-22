@@ -284,7 +284,8 @@ export class RunManager {
 /**
  * The budgets to start a run with. Cost, steps, time and any other key in `caps` get the lowest value
  * set by the agent, the request and the server. When only the server sets one, the default counts too,
- * so a cap never raises it. The rest of the request's budgets pass through.
+ * so a cap never raises it. 0 counts as the lowest value, also for a budget where 0 means off.
+ * The rest of the request's budgets pass through.
  * A limit nobody sets is left out: the runtime would let an `undefined` replace the agent's or the default.
  */
 export function capBudgets(requested: Partial<Budgets> = {}, caps: Partial<Budgets> = {}, agent: Partial<Budgets> = {}): Partial<Budgets> {
