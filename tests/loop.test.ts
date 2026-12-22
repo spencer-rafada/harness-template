@@ -1,19 +1,24 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { getEventListeners } from "node:events";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 import {
   MockProvider,
+  analyze,
   defineTool,
   denyPatterns,
   groundedNumbers,
+  loadTraces,
+  proposeImprovements,
   requirePattern,
   runAgent,
   type AgentConfig,
   type ModelProvider,
   type ToolResultPart,
 } from "../src/index.js";
+import { otelExporter } from "../src/observe/exporters.js";
 import exampleAgent from "../agents/example-stats/agent.js";
 
 const runsDir = mkdtempSync(join(tmpdir(), "harness-test-"));
@@ -147,13 +152,181 @@ describe("agent loop", () => {
 describe("time limit during a model call", () => {
   /** Never answers, and ignores the signal. */
   const hung: ModelProvider = { id: "hung", complete: () => new Promise(() => {}) };
+  /** Rejects as soon as its signal fires, like the SDK clients do. */
+  const abortable: ModelProvider = {
+    id: "abortable",
+    complete: ({ signal }) =>
+      new Promise((_, reject) => signal?.addEventListener("abort", () => reject(new Error("Request was aborted.")))),
+  };
+  /** Plays the scripted turns, then hands over to `last`. */
+  const then = (turns: ConstructorParameters<typeof MockProvider>[0] & unknown[], last: ModelProvider): ModelProvider => {
+    const first = new MockProvider(turns);
+    return { id: "then", complete: (req) => (first.requests.length < turns.length ? first : last).complete(req) };
+  };
   const events = (r: { traceFile: string }) =>
     readFileSync(r.traceFile, "utf8").trim().split("\n").map((l) => JSON.parse(l) as Record<string, unknown>);
+  const limit = (maxWallClockMs: number) => baseAgent({ budgets: { maxWallClockMs } });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
 
   it("ends the run at the limit when the model call never returns", { timeout: 2_000 }, async () => {
-    const r = await runAgent({ provider: hung, agent: baseAgent({ budgets: { maxWallClockMs: 50 } }), task: "x", runsDir });
+    const r = await runAgent({ provider: hung, agent: limit(50), task: "x", runsDir });
     expect(r.status).toBe("budget_exceeded");
     expect(r.reason).toBe("max time (50ms)");
+  });
+
+  it("aborts the call's signal at the limit and doesn't report the abort as an error", { timeout: 2_000 }, async () => {
+    const r = await runAgent({ provider: abortable, agent: limit(50), task: "x", runsDir });
+    expect(r.status).toBe("budget_exceeded");
+    expect(r.reason).toBe("max time (50ms)");
+    expect(events(r).some((e) => e.type === "error")).toBe(false);
+  });
+
+  it("marks the call as cut off in the trace, with no token counts", { timeout: 2_000 }, async () => {
+    const r = await runAgent({ provider: hung, agent: limit(50), task: "x", runsDir });
+    const [call, stop] = events(r).slice(-3);
+    expect(call).toMatchObject({ type: "model_call", step: 1, provider: "hung", cutOff: true });
+    expect(call!.latencyMs).toBeGreaterThan(0);
+    for (const key of ["inputTokens", "outputTokens", "cachedInputTokens"]) expect(call).not.toHaveProperty(key);
+    expect(stop).toMatchObject({ type: "budget_exceeded", step: 1, reason: "max time (50ms)" });
+  });
+
+  it("stops a slow final answer, and keeps the last text before it", { timeout: 2_000 }, async () => {
+    const slow: ModelProvider = {
+      id: "slow",
+      complete: () =>
+        new Promise((resolve) =>
+          setTimeout(() => resolve({ content: [{ type: "text", text: "late" }], stopReason: "end", usage: { inputTokens: 1, outputTokens: 1 } }), 300),
+        ),
+    };
+    const provider = then([{ text: "Looking.", toolCalls: [{ name: "echo", input: { text: "a" } }] }], slow);
+    const r = await runAgent({ provider, agent: limit(100), task: "x", runsDir });
+    expect(r.status).toBe("budget_exceeded");
+    expect(r.answer).toBe("Looking.");
+  });
+
+  it.each([hung, abortable])("ends with aborted when the caller's signal fires during a call ($id)", { timeout: 2_000 }, async (provider) => {
+    const caller = new AbortController();
+    setTimeout(() => caller.abort(), 20);
+    const r = await runAgent({ provider, agent: baseAgent(), task: "x", runsDir, signal: caller.signal });
+    expect(r.status).toBe("error");
+    expect(r.reason).toBe("aborted");
+    expect(events(r).filter((e) => e.type === "model_call")).toMatchObject([{ cutOff: true }]);
+    expect(events(r).some((e) => e.type === "budget_exceeded")).toBe(false);
+  });
+
+  it("doesn't start a call when the caller's signal or the limit fires in beforeModel", async () => {
+    const caller = new AbortController();
+    const provider = new MockProvider([{ text: "done" }]);
+    const aborted = await runAgent({
+      provider,
+      agent: baseAgent({ hooks: { beforeModel: () => caller.abort() } }),
+      task: "x",
+      runsDir,
+      signal: caller.signal,
+    });
+    expect(aborted).toMatchObject({ status: "error", reason: "aborted", steps: 0 });
+
+    const slowHook = { beforeModel: () => new Promise<void>((resolve) => setTimeout(resolve, 60)) };
+    const late = await runAgent({ provider, agent: { ...limit(30), hooks: slowHook }, task: "x", runsDir });
+    expect(late).toMatchObject({ status: "budget_exceeded", reason: "max time (30ms)", steps: 0 });
+    expect(provider.requests).toHaveLength(0);
+  });
+
+  it("keeps a provider's own error when it comes before the limit", async () => {
+    const provider: ModelProvider = { id: "broken", complete: () => Promise.reject(new Error("overloaded")) };
+    const r = await runAgent({ provider, agent: limit(5_000), task: "x", runsDir });
+    expect(r).toMatchObject({ status: "error", reason: "overloaded" });
+  });
+
+  it("can resume a run stopped on its first call", { timeout: 2_000 }, async () => {
+    const first = await runAgent({ provider: hung, agent: limit(50), task: "count the maps", runsDir });
+    const provider = new MockProvider([{ text: "finished" }]);
+    const r = await runAgent({ provider, agent: baseAgent(), runsDir, resume: first.runId });
+    expect(r).toMatchObject({ status: "completed", answer: "finished" });
+    expect(JSON.stringify(provider.requests[0]!.messages)).toContain("count the maps");
+  });
+
+  it("can resume a run stopped after a tool step, with its tool records", { timeout: 2_000 }, async () => {
+    const provider = then([{ toolCalls: [{ name: "echo", input: { text: "62.5" } }] }], hung);
+    const first = await runAgent({ provider, agent: limit(100), task: "x", runsDir });
+    expect(first.status).toBe("budget_exceeded");
+    const r = await runAgent({ provider: new MockProvider([{ text: "62.5" }]), agent: baseAgent(), runsDir, resume: first.runId });
+    expect(r.status).toBe("completed");
+    expect(r.toolRecords.map((t) => t.output)).toEqual(["62.5"]);
+  });
+
+  it.each(["completed", "error"])("leaves no timer or listener behind when a run ends with %s", async (status) => {
+    vi.useFakeTimers();
+    const caller = new AbortController();
+    const during: number[][] = [];
+    const held = () => [vi.getTimerCount(), getEventListeners(caller.signal, "abort").length];
+    const provider: ModelProvider = {
+      id: "watch",
+      async complete() {
+        during.push(held());
+        if (status === "error") throw new Error("overloaded");
+        return { content: [{ type: "text", text: "done" }], stopReason: "end", usage: { inputTokens: 1, outputTokens: 1 } };
+      },
+    };
+    const r = await runAgent({ provider, agent: baseAgent(), task: "x", runsDir, signal: caller.signal });
+    expect(r.status).toBe(status);
+    expect(during).toEqual([[1, 1]]);
+    expect(held()).toEqual([0, 0]);
+  });
+
+  it("holds a limit longer than one timer can run", async () => {
+    vi.useFakeTimers();
+    const longest = 2 ** 31 - 1; // setTimeout fires at once above this
+    let ended: string | undefined;
+    const run = runAgent({ provider: hung, agent: limit(longest + 1_000), task: "x", runsDir }).then((r) => (ended = r.status));
+    await vi.advanceTimersByTimeAsync(longest + 500);
+    expect(ended).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(ended).toBe("budget_exceeded");
+    await run;
+  });
+});
+
+describe("trace readers and a cut-off call", () => {
+  const cutOff = { type: "model_call", runId: "r1", step: 1, provider: "p", latencyMs: 50, cutOff: true };
+
+  it("otelExporter sends no token counts for it", () => {
+    const spans: Array<{ name: string; attributes: Record<string, unknown> }> = [];
+    const span = { setAttributes() {}, setStatus() {}, addEvent() {}, end() {} };
+    const tracer = {
+      startSpan(name: string, o: { attributes: Record<string, unknown> }) {
+        spans.push({ name, attributes: o.attributes });
+        return span;
+      },
+    };
+    const send = otelExporter({ tracer: tracer as never });
+    send({ type: "run_start", runId: "r1", agent: "a", provider: "p" });
+    send(cutOff);
+    send({ ...cutOff, cutOff: undefined, inputTokens: 7, outputTokens: 3, stopReason: "end" });
+    const [, cut, whole] = spans.map((s) => s.attributes);
+    expect(cut!["harness.cut_off"]).toBe(true);
+    expect(Object.keys(cut!).filter((k) => k.startsWith("gen_ai.usage") || k.startsWith("gen_ai.response"))).toEqual([]);
+    expect(whole).toMatchObject({ "gen_ai.usage.input_tokens": 7, "gen_ai.usage.output_tokens": 3 });
+  });
+
+  it("the console echo and the improve prompt say it was cut off", { timeout: 2_000 }, async () => {
+    const lines: string[] = [];
+    const log = vi.spyOn(console, "error").mockImplementation((l) => void lines.push(String(l)));
+    const agent = baseAgent({ budgets: { maxWallClockMs: 50 } });
+    const hung: ModelProvider = { id: "hung", complete: () => new Promise(() => {}) };
+    const dir = mkdtempSync(join(tmpdir(), "harness-test-"));
+    const r = await runAgent({ provider: hung, agent, task: "x", runsDir: dir, echo: true });
+    log.mockRestore();
+    expect(lines.find((l) => l.includes("model"))).toMatch(/cut off, tokens unknown/);
+
+    const writer = new MockProvider([{ text: "none" }]);
+    await proposeImprovements({ provider: writer, agent, analysis: analyze(loadTraces(dir)), runsDir: dir });
+    const prompt = JSON.stringify(writer.requests[0]!.messages);
+    expect(prompt).toContain("model: (cut off before it answered)");
+    expect(prompt).toContain("max time (50ms)");
   });
 });
 
