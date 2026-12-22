@@ -3,12 +3,13 @@
  *
  *   GET  /health
  *   GET  /v1/agents                                  list agents
- *   POST /v1/runs        {agent, task, runtime?, wait?, budgets?}
+ *   POST /v1/runs        {agent, task, runtime?, wait?, budgets?, weeklyBudget?}
  *        wait=true  → 200 with the result (short tasks)
  *        wait=false → 202 {runId, links} (default; use events/status)
  *   GET  /v1/runs/:runId                             status, pending approvals, result
  *   GET  /v1/runs/:runId/events                      live events (Server-Sent Events)
  *   POST /v1/runs/:runId/approvals/:approvalId       {approved, note?}
+ *   GET  /v1/weekly-budget?key=&cap=&timeZone=         questions used and left this week
  *
  * Auth: `Authorization: Bearer <key>`, keys from HARNESS_API_KEYS (comma list).
  * Limits: concurrent runs per key, requests per minute per key, max task length.
@@ -16,6 +17,7 @@
 import { Hono, type Context } from "hono";
 import { streamSSE } from "hono/streaming";
 import { z } from "zod";
+import { WeeklyBudget } from "../../src/state/weekly-budget.js";
 import { HttpishError, type RunManager } from "../core/run-manager.js";
 
 export interface HttpOptions {
@@ -39,7 +41,11 @@ const StartRun = z.object({
       maxWallClockMs: z.number().int().positive().optional(),
     })
     .optional(),
+  weeklyBudget: WeeklyBudget.optional(),
 });
+
+/** The same three values as query strings. */
+const ReadWeeklyBudget = WeeklyBudget.extend({ cap: z.string().regex(/^\d+$/, "cap must be a whole number, 0 or more").transform(Number).pipe(WeeklyBudget.shape.cap) });
 
 const Approve = z.object({ approved: z.boolean(), note: z.string().max(500).optional() });
 
@@ -86,7 +92,7 @@ export function createHttpApp(manager: RunManager, opts: HttpOptions) {
     }
 
     try {
-      const { runId, done } = await manager.start({ agent: body.agent, task: body.task, runtime: body.runtime, user: caller, budgets: body.budgets });
+      const { runId, done } = await manager.start({ agent: body.agent, task: body.task, runtime: body.runtime, user: caller, budgets: body.budgets, weeklyBudget: body.weeklyBudget });
       active.set(caller, (active.get(caller) ?? 0) + 1);
       done.finally(() => active.set(caller, Math.max(0, (active.get(caller) ?? 1) - 1)));
 
@@ -98,6 +104,16 @@ export function createHttpApp(manager: RunManager, opts: HttpOptions) {
         { runId, status: "running", links: { self: `/v1/runs/${runId}`, events: `/v1/runs/${runId}/events` } },
         202,
       );
+    } catch (err) {
+      return errorResponse(c, err);
+    }
+  });
+
+  app.get("/v1/weekly-budget", (c) => {
+    const parsed = ReadWeeklyBudget.safeParse(c.req.query());
+    if (!parsed.success) return c.json({ error: "Invalid query. Pass key, cap and timeZone.", issues: parsed.error.issues }, 400);
+    try {
+      return c.json(manager.weeklyCount(parsed.data));
     } catch (err) {
       return errorResponse(c, err);
     }
@@ -164,11 +180,12 @@ function publicResult(runId: string, manager: RunManager) {
       costUsd: r.result.costUsd,
       cacheHitRate: r.result.cacheHitRate,
       durationMs: r.result.durationMs,
+      weeklyBudget: r.weeklyBudget,
     },
   };
 }
 
 function errorResponse(c: Context, err: unknown) {
-  if (err instanceof HttpishError) return c.json({ error: err.message }, err.status as 400);
+  if (err instanceof HttpishError) return c.json({ error: err.message, ...err.details }, err.status as 400);
   return c.json({ error: "Internal error" }, 500);
 }

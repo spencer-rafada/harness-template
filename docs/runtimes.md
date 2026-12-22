@@ -48,6 +48,8 @@ const result = await runtime.run({ agent, task });
   `strictMcpConfig`: Claude Code exits at startup with that flag when a `managed-mcp.json` is deployed.
 - **Sensors:** run on the final answer. On failure, the adapter continues the same SDK session
   with the feedback, up to `maxVerifyRetries`.
+- **`onFinish` hook:** runs in `finishRun`, so it works the same on every runtime. It has no time
+  limit: `maxWallClockMs` doesn't stop it.
 - **Budgets:** `maxSteps` → SDK max turns; `maxCostUsd` → Claude's `maxBudgetUsd`; wall clock → abort.
 - **Tracing:** model calls, tool calls, sensors, and results go to `.runs/<runId>/`, so evals and
   `analyze` compare runtimes fairly.

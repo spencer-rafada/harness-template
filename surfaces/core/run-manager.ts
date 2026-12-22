@@ -7,10 +7,12 @@
  * - Turns "ask a human" policy decisions into pending approvals a surface can resolve
  *   (a button, an API call). Unanswered approvals are rejected after a timeout.
  * - Applies server-side caps every request must stay under.
+ * - Refuses a run over its weekly budget, and counts the ones that end with an answer.
  */
 import { randomUUID } from "node:crypto";
 import type { AgentConfig, ApprovalRequest, Approver, Budgets, RunResult } from "../../src/core/types.js";
 import type { AgentRuntime } from "../../src/runtimes/types.js";
+import { WeeklyBudgetStore, type Admission, type WeeklyBudget, type WeeklyCount } from "../../src/state/weekly-budget.js";
 
 export interface PendingApproval {
   approvalId: string;
@@ -29,6 +31,8 @@ export interface RunRecord {
   status: "running" | RunResult["status"];
   startedAt: string;
   result?: RunResult;
+  /** Set when a run with a weekly budget ends: the counts for the week it was admitted in. */
+  weeklyBudget?: WeeklyCount;
   events: Array<Record<string, unknown>>;
   pendingApprovals: PendingApproval[];
 }
@@ -42,6 +46,10 @@ export interface RunManagerOptions {
   runsDir?: string;
   /** Hard caps every run must stay under (e.g. maxCostUsd per request). */
   caps?: Partial<Budgets>;
+  /** Ceiling for the cap in a request's weekly budget. Unset = the request's cap applies as is. */
+  maxQuestionsPerWeek?: number;
+  /** Clock for the weekly budget (tests). */
+  now?: () => Date;
   /** Unanswered approvals are rejected after this long. Default 10 minutes. */
   approvalTimeoutMs?: number;
   /** Runs kept in memory for status queries. Default 500. */
@@ -50,12 +58,17 @@ export interface RunManagerOptions {
   onEvent?: RunListener;
 }
 
+type Place = Extract<Admission, { ok: true }>;
+
 export class RunManager {
   private runs = new Map<string, RunRecord>();
   private listeners = new Map<string, Set<RunListener>>();
   private resolvers = new Map<string, (v: { approved: boolean; note?: string }) => void>();
+  private weekly: WeeklyBudgetStore;
 
-  constructor(private opts: RunManagerOptions) {}
+  constructor(private opts: RunManagerOptions) {
+    this.weekly = new WeeklyBudgetStore(opts.runsDir);
+  }
 
   listAgents(): Array<{ name: string; description: string }> {
     return Object.values(this.opts.agents).map((a) => ({ name: a.name, description: a.description ?? "" }));
@@ -65,13 +78,18 @@ export class RunManager {
     return this.runs.get(runId);
   }
 
-  async start(req: { agent: string; task: string; runtime?: string; user?: string; budgets?: Partial<Budgets> }): Promise<{
-    runId: string;
-    done: Promise<RunResult>;
-  }> {
+  async start(req: {
+    agent: string;
+    task: string;
+    runtime?: string;
+    user?: string;
+    budgets?: Partial<Budgets>;
+    weeklyBudget?: WeeklyBudget;
+  }): Promise<{ runId: string; done: Promise<RunResult> }> {
     const agent = this.opts.agents[req.agent];
     if (!agent) throw new HttpishError(404, `Unknown agent "${req.agent}". Available: ${Object.keys(this.opts.agents).join(", ")}`);
     const runtime = await this.opts.runtimeFor(req.runtime);
+    const place = req.weeklyBudget && this.admit(req.weeklyBudget);
     const runId = newRunId();
     const record: RunRecord = {
       runId,
@@ -87,8 +105,9 @@ export class RunManager {
     this.runs.set(runId, record);
     this.prune();
 
-    const done = runtime
-      .run({
+    // The async wrapper turns a runtime that throws synchronously into a rejection.
+    const done = (async () =>
+      runtime.run({
         agent,
         task: req.task,
         runId,
@@ -96,7 +115,7 @@ export class RunManager {
         budgets: capBudgets(req.budgets, this.opts.caps),
         approver: this.approverFor(record),
         onEvent: (e) => this.emit(record, e),
-      })
+      }))()
       .catch((err): RunResult => {
         const message = err instanceof Error ? err.message : String(err);
         this.emit(record, { type: "error", message });
@@ -114,6 +133,8 @@ export class RunManager {
         };
       })
       .then((result) => {
+        // First, so whoever sees the run finished also sees it counted.
+        if (place) this.settle(record, place, result);
         record.status = result.status;
         record.result = result;
         for (const p of record.pendingApprovals) this.resolvers.get(p.approvalId)?.({ approved: false, note: "run ended" });
@@ -123,6 +144,50 @@ export class RunManager {
       });
 
     return { runId, done };
+  }
+
+  /** This week's counts for a budget key. Throws 503 when they can't be read. */
+  weeklyCount(budget: WeeklyBudget): WeeklyCount {
+    return this.readable(() => this.weekly.read(this.capWeekly(budget), this.now()));
+  }
+
+  /** Holds a place in the weekly budget, or throws the refusal. */
+  private admit(budget: WeeklyBudget): Place {
+    const capped = this.capWeekly(budget);
+    const a = this.readable(() => this.weekly.admit(capped, this.now()));
+    if (a.ok) return a;
+    const message =
+      a.reason === "used_up"
+        ? `The weekly cap of ${capped.cap} is used up. It resets Monday at 00:00 (${capped.timeZone}).`
+        : `Questions still running hold what is left of the weekly cap of ${capped.cap}. Wait for one to finish, then try again.`;
+    throw new HttpishError(429, message, { code: `weekly_budget_${a.reason}`, weeklyBudget: a.count });
+  }
+
+  /** Counts the run if it completed with an answer. A failed save must not fail the run. */
+  private settle(record: RunRecord, place: Place, result: RunResult) {
+    try {
+      record.weeklyBudget = place.settle(result.status === "completed" && result.counts !== false && result.answer.trim() !== "");
+    } catch (err) {
+      // Callers read the events, and a file-system error names the server's folders.
+      console.error(`[weekly-budget] could not update the count for run ${record.runId}:`, err);
+      this.emit(record, { type: "error", message: "Could not update the weekly count. The server's error log has the cause." });
+    }
+  }
+
+  private capWeekly(b: WeeklyBudget): WeeklyBudget {
+    return { ...b, cap: Math.min(b.cap, this.opts.maxQuestionsPerWeek ?? Infinity) };
+  }
+
+  private now(): Date {
+    return this.opts.now?.() ?? new Date();
+  }
+
+  private readable<T>(read: () => T): T {
+    try {
+      return read();
+    } catch (err) {
+      throw new HttpishError(503, err instanceof Error ? err.message : String(err));
+    }
   }
 
   /** Replays past events, then streams new ones. Returns an unsubscribe function. */
@@ -216,6 +281,8 @@ export class HttpishError extends Error {
   constructor(
     public status: number,
     message: string,
+    /** Extra fields for the response body, next to `error`. */
+    public details: Record<string, unknown> = {},
   ) {
     super(message);
   }

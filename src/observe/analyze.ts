@@ -40,7 +40,7 @@ export function loadTraces(runsDir = ".runs", opts: { agent?: string; last?: num
   const base = resolve(runsDir);
   if (!existsSync(base)) return [];
   const ids = readdirSync(base, { withFileTypes: true })
-    .filter((d) => d.isDirectory() && d.name !== "evals" && d.name !== "improve")
+    .filter((d) => d.isDirectory() && !["evals", "improve", "budgets"].includes(d.name))
     .map((d) => d.name)
     .sort();
   const runs: Array<{ runId: string; events: Ev[] }> = [];

@@ -99,7 +99,8 @@ export function openaiAgentsRuntime(opts: OpenAIAgentsOptions = {}): AgentRuntim
             });
           }
 
-          answer = typeof result.finalOutput === "string" ? result.finalOutput.trim() : JSON.stringify(result.finalOutput ?? "");
+          const output = result.finalOutput ?? "";
+          answer = typeof output === "string" ? output.trim() : JSON.stringify(output);
           const failures = await checkAnswer(s, { task, answer, toolRecords, step, hookCtx: hookCtx() });
           if (!failures.length) {
             status = "completed";
@@ -132,7 +133,7 @@ export function openaiAgentsRuntime(opts: OpenAIAgentsOptions = {}): AgentRuntim
         clearTimeout(timer);
       }
 
-      return finishRun(s, { status, answer, reason, steps: step, usage, toolRecords, pricing: o.pricing });
+      return finishRun(s, { status, answer, reason, steps: step, usage, toolRecords, hookCtx: hookCtx(), pricing: o.pricing });
     },
   };
 }

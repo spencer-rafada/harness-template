@@ -51,6 +51,7 @@ await pipeline({ provider, steps: [
 | Numbers filled by code, not the model | `groundedClaims({ run, decided })` fails while a placeholder like `{c1}` is unbound or refused, or a sentence holds a number no count filled; `fillClaims` returns the answer with each placeholder replaced by "N of M" and those sentences removed. The run still finishes with the model's text, so call `fillClaims` on it before showing it |
 | Inferential judge, separate model, calibrated | `llmJudge({ judge, rubric, examples })` |
 | Hooks as checks | `hooks.afterTool`, `hooks.beforeFinish` |
+| Code on the finished answer | `hooks.onFinish`: runs once, after the checks pass. Return `{ counts: false }` when the run shouldn't use up a question in a [weekly budget](surfaces.md#a-question-budget-per-team-per-week); a throw fails the run with its message |
 | Loop detection | same input (`loopThreshold`) and same tool (`maxCallsPerTool`) |
 | Budget warnings | `warnAtFraction` |
 | Keep errors in context | Tool errors stay in history; never retried silently |

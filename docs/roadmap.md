@@ -10,7 +10,7 @@ Each finding from the sources (docs/sources.md) checked against this template.
 | Retry cap after failed checks | Stripe | ✅ | `maxVerifyRetries` |
 | Loop detection (same input, same tool) | LangChain | ✅ | `loopThreshold`, `maxCallsPerTool` |
 | Time/step budget warnings | LangChain | ✅ | `warnAtFraction` |
-| Lifecycle hooks / middleware | LangChain, HumanLayer | ✅ | `hooks` (onStart, beforeModel, afterTool, beforeFinish, onEvent) |
+| Lifecycle hooks / middleware | LangChain, HumanLayer | ✅ | `hooks` (onStart, beforeModel, afterTool, beforeFinish, onFinish, onEvent) |
 | Startup context injection | LangChain | ✅ | `hooks.onStart` |
 | Tool timeouts | general | ✅ | `toolTimeoutMs`, `tool.timeoutMs` |
 | Provider retries with backoff | general | ✅ | `HARNESS_MAX_RETRIES` |
