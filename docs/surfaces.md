@@ -146,6 +146,10 @@ Only the requester (or `DISCORD_APPROVER_ROLE`) can approve.
 | `HARNESS_LOG=json` | off | Structured JSON logs to stdout |
 | `HARNESS_OTEL=1` | off | OpenTelemetry spans (set up the OTel SDK + exporter in your process) |
 
+The `HARNESS_MAX_*` settings in this table are checked at startup: a bad value stops it with an error
+naming the setting. Cost takes a number above 0. Steps, concurrent runs and requests per minute take a
+whole number of 1 or more. Blank means the default. Only the HTTP server reads the last two.
+
 ## Observability in production
 
 - **Traces** for every run are still written to `.runs/<runId>/`, so `analyze` and `improve` work on production runs.
