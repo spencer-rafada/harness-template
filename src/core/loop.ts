@@ -6,7 +6,7 @@
  *   guides (system prompt, skills, tools, onStart facts)
  *        │
  *        ▼
- *   ┌─► budgets ► warnings ► beforeModel hook ► compaction ► model call
+ *   ┌─► budgets ► warnings ► beforeModel hook ► compaction ► model call (stops at the time limit)
  *   │                                                           │
  *   │        tool calls? ──yes──► plan gate ► policy/approval ► run (timeout)
  *   │            │no                 ► offload ► loop checks ► afterTool hook ──┐
@@ -21,6 +21,7 @@ import type {
   Approver,
   Budgets,
   AgentConfig,
+  CompletionResponse,
   HookContext,
   Message,
   ModelProvider,
@@ -103,6 +104,12 @@ export async function runAgent(opts: RunOptions): Promise<RunResult> {
     finishRun(s, { status, answer, reason, steps: step, usage, toolRecords, hookCtx: hookCtx(), pricing: opts.pricing });
   const save = () => store.saveState({ agent: opts.agent.name, task, messages, toolRecords: toolRecords.slice(0, answered), plan: planHolder.plan, verifyRetries });
 
+  const overLimit = (reason: string) => {
+    tracer.emit({ type: "budget_exceeded", step, reason });
+    return finish("budget_exceeded", lastText, reason);
+  };
+  const aborted = () => finish("error", lastText, "aborted");
+
   tracer.emit({ type: "run_start", agent: opts.agent.name, provider: opts.provider.id, task, resumed: Boolean(saved), depth: opts.depth ?? 0 });
 
   try {
@@ -116,11 +123,8 @@ export async function runAgent(opts: RunOptions): Promise<RunResult> {
     while (true) {
       // ---- Budgets ----
       const over = overBudget(budgets, step, usage, s.started, opts.pricing);
-      if (over) {
-        tracer.emit({ type: "budget_exceeded", step, reason: over });
-        return finish("budget_exceeded", lastText, over);
-      }
-      if (opts.signal?.aborted) return finish("error", lastText, "aborted");
+      if (over) return overLimit(over);
+      if (opts.signal?.aborted) return aborted();
 
       // ---- Early warning: switch from exploring to verifying ----
       if (!warned && budgets.warnAtFraction > 0) {
@@ -150,11 +154,26 @@ export async function runAgent(opts: RunOptions): Promise<RunResult> {
       }
 
       // ---- Model call (with routing) ----
+      // The hook and compaction take time, so check again: don't start a call that is already out of time.
+      const late = overBudget(budgets, step, usage, s.started, opts.pricing);
+      if (late || opts.signal?.aborted) {
+        save();
+        return late ? overLimit(late) : aborted();
+      }
       step++;
       const provider = (step === 1 || rethink) && opts.routing?.plan ? opts.routing.plan : opts.provider;
       rethink = false;
       const t0 = Date.now();
-      const res = await provider.complete({ system, messages, tools: toolSpecs, maxTokens: budgets.maxTokensPerResponse });
+      const res = await callUntil(
+        (signal) => provider.complete({ system, messages, tools: toolSpecs, maxTokens: budgets.maxTokensPerResponse, signal }),
+        s.started + budgets.maxWallClockMs - t0,
+        opts.signal,
+      );
+      if (res === "max time" || res === "aborted") {
+        tracer.emit({ type: "model_call", step, provider: provider.id, latencyMs: Date.now() - t0, cutOff: true });
+        save(); // the first call has no saved state yet, and resume needs one
+        return res === "max time" ? overLimit(maxTime(budgets)) : aborted();
+      }
       usage.inputTokens += res.usage.inputTokens;
       usage.outputTokens += res.usage.outputTokens;
       usage.cachedInputTokens = (usage.cachedInputTokens ?? 0) + (res.usage.cachedInputTokens ?? 0);
@@ -214,6 +233,42 @@ export async function runAgent(opts: RunOptions): Promise<RunResult> {
   }
 }
 
+/** setTimeout fires at once when its delay is above this. */
+const LONGEST_TIMER_MS = 2 ** 31 - 1;
+
+/**
+ * Runs one model call until it answers, `ms` pass, or the caller aborts. On either stop it aborts
+ * the call's signal and returns why, without waiting for a call that ignores the signal.
+ */
+async function callUntil(
+  call: (signal: AbortSignal) => Promise<CompletionResponse>,
+  ms: number,
+  caller?: AbortSignal,
+): Promise<CompletionResponse | "max time" | "aborted"> {
+  const controller = new AbortController();
+  let timer: NodeJS.Timeout | undefined;
+  let onCallerAbort = () => {};
+  const stopped = new Promise<"max time" | "aborted">((resolve) => {
+    // Resolve before aborting, so the reason wins over the error the abort makes the call throw.
+    const stop = (why: "max time" | "aborted") => {
+      resolve(why);
+      controller.abort();
+    };
+    const wait = (left: number) => {
+      timer = setTimeout(() => (left > LONGEST_TIMER_MS ? wait(left - LONGEST_TIMER_MS) : stop("max time")), Math.min(left, LONGEST_TIMER_MS));
+    };
+    if (!Number.isNaN(ms)) wait(ms); // NaN: the limit was set to undefined, which overBudget reads as no limit
+    onCallerAbort = () => stop("aborted");
+    caller?.addEventListener("abort", onCallerAbort, { once: true });
+  });
+  try {
+    return await Promise.race([call(controller.signal), stopped]);
+  } finally {
+    clearTimeout(timer);
+    caller?.removeEventListener("abort", onCallerAbort);
+  }
+}
+
 /** Notes go on the last user message (it is always a user message before a model call). */
 function addNote(messages: Message[], text: string) {
   const last = messages.at(-1);
@@ -227,11 +282,13 @@ async function sequential<T, R>(items: T[], fn: (t: T) => Promise<R>): Promise<R
   return out;
 }
 
+const maxTime = (b: Budgets) => `max time (${b.maxWallClockMs}ms)`;
+
 function overBudget(b: Budgets, step: number, u: Usage, started: number, pricing?: Pricing): string | undefined {
   if (step >= b.maxSteps) return `max steps (${b.maxSteps})`;
   if (u.inputTokens >= b.maxInputTokens) return `max input tokens (${b.maxInputTokens})`;
   if (u.outputTokens >= b.maxOutputTokens) return `max output tokens (${b.maxOutputTokens})`;
-  if (Date.now() - started >= b.maxWallClockMs) return `max time (${b.maxWallClockMs}ms)`;
+  if (Date.now() - started >= b.maxWallClockMs) return maxTime(b);
   const c = cost(u, pricing);
   if (b.maxCostUsd !== undefined && c !== undefined && c >= b.maxCostUsd) return `max cost ($${b.maxCostUsd})`;
   return undefined;

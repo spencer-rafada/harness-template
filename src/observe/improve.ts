@@ -73,7 +73,7 @@ function traceExcerpt(file: string): string {
     .map((l) => JSON.parse(l))
     .filter((e) => ["model_call", "tool_call", "sensor", "loop_detected", "budget_exceeded", "error", "policy_denied"].includes(e.type))
     .map((e) => {
-      if (e.type === "model_call") return `model: ${e.text ?? "(tool calls)"}`;
+      if (e.type === "model_call") return `model: ${e.cutOff ? "(cut off before it answered)" : (e.text ?? "(tool calls)")}`;
       if (e.type === "tool_call") return `tool ${e.name}(${JSON.stringify(e.input).slice(0, 200)}) ${e.isError ? "ERROR" : "ok"}: ${String(e.outputPreview).slice(0, 200)}`;
       if (e.type === "sensor") return `sensor ${e.name}: ${e.pass ? "pass" : `FAIL — ${e.feedback}`}`;
       return `${e.type}: ${e.reason ?? e.message ?? e.name ?? ""}`;

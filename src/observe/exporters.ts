@@ -47,10 +47,15 @@ export function otelExporter(opts: { tracer?: Tracer; serviceName?: string } = {
           attributes: {
             "gen_ai.operation.name": "chat",
             "gen_ai.request.model": e.provider,
-            "gen_ai.usage.input_tokens": e.inputTokens ?? 0,
-            "gen_ai.usage.output_tokens": e.outputTokens ?? 0,
-            "gen_ai.usage.cache_read_input_tokens": e.cachedInputTokens ?? 0,
-            "gen_ai.response.finish_reasons": [String(e.stopReason)],
+            // A cut-off call has no token counts. Leave them out: 0 would read as free.
+            ...(e.cutOff
+              ? { "harness.cut_off": true }
+              : {
+                  "gen_ai.usage.input_tokens": e.inputTokens ?? 0,
+                  "gen_ai.usage.output_tokens": e.outputTokens ?? 0,
+                  "gen_ai.usage.cache_read_input_tokens": e.cachedInputTokens ?? 0,
+                  "gen_ai.response.finish_reasons": [String(e.stopReason)],
+                }),
             "harness.step": e.step,
           },
         },

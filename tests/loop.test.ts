@@ -241,6 +241,18 @@ describe("time limit during a model call", () => {
     expect(r).toMatchObject({ status: "error", reason: "overloaded" });
   });
 
+  it("treats a limit set to undefined as no limit", async () => {
+    const provider: ModelProvider = {
+      id: "brief",
+      complete: () =>
+        new Promise((resolve) =>
+          setTimeout(() => resolve({ content: [{ type: "text", text: "done" }], stopReason: "end", usage: { inputTokens: 1, outputTokens: 1 } }), 30),
+        ),
+    };
+    const r = await runAgent({ provider, agent: baseAgent(), budgets: { maxWallClockMs: undefined }, task: "x", runsDir });
+    expect(r.status).toBe("completed");
+  });
+
   it("can resume a run stopped on its first call", { timeout: 2_000 }, async () => {
     const first = await runAgent({ provider: hung, agent: limit(50), task: "count the maps", runsDir });
     const provider = new MockProvider([{ text: "finished" }]);

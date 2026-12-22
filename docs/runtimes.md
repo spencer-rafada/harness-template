@@ -52,7 +52,8 @@ const result = await runtime.run({ agent, task });
   tool records, and its `output` becomes the run's `output`. An output that can't be written as JSON
   fails the run. The hook has no time limit: `maxWallClockMs` doesn't stop it.
 - **Budgets:** `maxSteps` → SDK max turns; `maxCostUsd` → Claude's `maxBudgetUsd`
-  (see [Cost cap](#cost-cap)); wall clock → abort.
+  (see [Cost cap](#cost-cap)); `maxWallClockMs` → the SDK's abort signal
+  (see [Time limit](#time-limit)).
 - **Tracing:** model calls, tool calls, sensors, and results go to `.runs/<runId>/`, so evals and
   `analyze` compare runtimes fairly.
 
@@ -72,12 +73,38 @@ const result = await runtime.run({ agent, task });
 - **`native` checks before each model call,** so a run can end above its cap by the cost of its last call.
 - **What `native` counts:** the tokens the provider reports for the run's own model calls, at the two
   prices. A provider that reports no usage counts as 0, so the cap needs one that does. Compaction
-  summaries, sub-agent runs and `llmJudge` calls aren't counted.
+  summaries, sub-agent runs, `llmJudge` calls and calls cut off by the [time limit](#time-limit) or the
+  caller aren't counted.
 - **It is an estimate.** Every input token counts at the input price: a cached read may cost less than
   that, and a cache write more. The planning model counts at the same prices as the main one.
 - **Sub-agents on `native`** run without prices, so a sub-agent's own `maxCostUsd` isn't applied.
 
 `costCapProblem` in `src/runtimes/index.ts` holds these rules.
+
+## Time limit
+
+`budgets.maxWallClockMs` is how long one run may take. What happens at the limit depends on the runtime:
+
+| Runtime | How it checks | A model call in progress | The run ends with |
+|---|---|---|---|
+| `native` | Before each model call, and with a timer during one | Its signal is aborted, and the run ends without waiting for it | `budget_exceeded`, `max time` |
+| `claude-agent-sdk` | One timer for the whole run | The SDK is told to abort, and the run ends when the SDK stops | `budget_exceeded`, `max time` |
+| `openai-agents` | One timer for the whole run | Same as `claude-agent-sdk` | `budget_exceeded`, `max time` |
+
+- **What it doesn't interrupt, on any runtime:** a harness tool that is already running (it has
+  `toolTimeoutMs`), hooks and sensors. On `native`, the compaction call isn't interrupted either. A run
+  whose last answer arrived in time can still complete after the limit, while its sensors and hooks run.
+- **The caller's own `signal`:** `native` stops a model call for it too, and the run ends with `error`
+  and the reason `aborted`. Both SDK adapters pass it to the SDK as the same abort as the limit, so a
+  run stopped that way ends with `budget_exceeded` and `max time`.
+- **Custom providers** get the signal as `signal` on `CompletionRequest`. Pass it to the client so the
+  request stops too: the run ends either way, but a request that ignores it keeps going.
+- **In the trace,** a `native` call stopped this way is a `model_call` with `cutOff: true` and no token
+  counts. The provider never reported them, so they are unknown, not 0.
+- **Run totals leave those tokens out:** `usage`, `costUsd` and `run_end` add up finished calls only, so
+  they can read lower than what the provider bills.
+- **Resume:** a `native` run stopped during a call can be resumed. It makes that call again, with a new
+  time limit.
 
 ## Limits of the SDK adapters
 
