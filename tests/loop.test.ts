@@ -163,6 +163,20 @@ describe("time limit during a model call", () => {
     const first = new MockProvider(turns);
     return { id: "then", complete: (req) => (first.requests.length < turns.length ? first : last).complete(req) };
   };
+  /** Records the signal each call gets, and whether it had already fired when the call started. */
+  const recordSignals = (inner: ModelProvider) => {
+    const signals: Array<AbortSignal | undefined> = [];
+    const firedAtStart: Array<boolean | undefined> = [];
+    const provider: ModelProvider = {
+      id: inner.id,
+      complete: (req) => {
+        signals.push(req.signal);
+        firedAtStart.push(req.signal?.aborted);
+        return inner.complete(req);
+      },
+    };
+    return { provider, signals, firedAtStart };
+  };
   const events = (r: { traceFile: string }) =>
     readFileSync(r.traceFile, "utf8").trim().split("\n").map((l) => JSON.parse(l) as Record<string, unknown>);
   const limit = (maxWallClockMs: number) => baseAgent({ budgets: { maxWallClockMs } });
@@ -177,11 +191,14 @@ describe("time limit during a model call", () => {
     expect(r.reason).toBe("max time (50ms)");
   });
 
-  it("aborts the call's signal at the limit and doesn't report the abort as an error", { timeout: 2_000 }, async () => {
-    const r = await runAgent({ provider: abortable, agent: limit(50), task: "x", runsDir });
+  it.each([hung, abortable])("aborts the call's signal at the limit and doesn't report the abort as an error ($id)", { timeout: 2_000 }, async (inner) => {
+    const { provider, signals, firedAtStart } = recordSignals(inner);
+    const r = await runAgent({ provider, agent: limit(50), task: "x", runsDir });
     expect(r.status).toBe("budget_exceeded");
     expect(r.reason).toBe("max time (50ms)");
     expect(events(r).some((e) => e.type === "error")).toBe(false);
+    expect(firedAtStart).toEqual([false]);
+    expect(signals.map((s) => s?.aborted)).toEqual([true]);
   });
 
   it("marks the call as cut off in the trace, with no token counts", { timeout: 2_000 }, async () => {
@@ -207,7 +224,8 @@ describe("time limit during a model call", () => {
     expect(r.answer).toBe("Looking.");
   });
 
-  it.each([hung, abortable])("ends with aborted when the caller's signal fires during a call ($id)", { timeout: 2_000 }, async (provider) => {
+  it.each([hung, abortable])("ends with aborted when the caller's signal fires during a call, and aborts the call's signal ($id)", { timeout: 2_000 }, async (inner) => {
+    const { provider, signals, firedAtStart } = recordSignals(inner);
     const caller = new AbortController();
     setTimeout(() => caller.abort(), 20);
     const r = await runAgent({ provider, agent: baseAgent(), task: "x", runsDir, signal: caller.signal });
@@ -215,6 +233,8 @@ describe("time limit during a model call", () => {
     expect(r.reason).toBe("aborted");
     expect(events(r).filter((e) => e.type === "model_call")).toMatchObject([{ cutOff: true }]);
     expect(events(r).some((e) => e.type === "budget_exceeded")).toBe(false);
+    expect(firedAtStart).toEqual([false]);
+    expect(signals.map((s) => s?.aborted)).toEqual([true]);
   });
 
   it("doesn't start a call when the caller's signal or the limit fires in beforeModel", async () => {
