@@ -185,7 +185,8 @@ an error naming the setting.
   since the oldest of those runs started, which covers sub-agents.
 - **Use one server process per runs folder.** The server can't tell a run going in another process from
   one that crashed, so it deletes both by age.
-- **A folder that can't be deleted** is logged to stderr by run id, and the next check tries again.
+- **A folder that can't be deleted** is logged to stderr by run id. The next check tries again, unless the
+  failed delete left the folder with no files: its date is then new, so it waits that many days again.
 
 ## Observability in production
 
