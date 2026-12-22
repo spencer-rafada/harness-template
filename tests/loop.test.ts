@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
@@ -11,6 +11,7 @@ import {
   requirePattern,
   runAgent,
   type AgentConfig,
+  type ModelProvider,
   type ToolResultPart,
 } from "../src/index.js";
 import exampleAgent from "../agents/example-stats/agent.js";
@@ -140,6 +141,19 @@ describe("agent loop", () => {
     await runAgent({ provider, agent: baseAgent(), task: "x", runsDir });
     expect(provider.requests[0]!.system).toBe(provider.requests[1]!.system);
     expect(provider.requests[0]!.tools).toEqual(provider.requests[1]!.tools);
+  });
+});
+
+describe("time limit during a model call", () => {
+  /** Never answers, and ignores the signal. */
+  const hung: ModelProvider = { id: "hung", complete: () => new Promise(() => {}) };
+  const events = (r: { traceFile: string }) =>
+    readFileSync(r.traceFile, "utf8").trim().split("\n").map((l) => JSON.parse(l) as Record<string, unknown>);
+
+  it("ends the run at the limit when the model call never returns", { timeout: 2_000 }, async () => {
+    const r = await runAgent({ provider: hung, agent: baseAgent({ budgets: { maxWallClockMs: 50 } }), task: "x", runsDir });
+    expect(r.status).toBe("budget_exceeded");
+    expect(r.reason).toBe("max time (50ms)");
   });
 });
 
