@@ -41,9 +41,15 @@ export interface Pricing {
   outputPerMTok: number;
 }
 
+/** Undefined unless both prices are finite numbers above 0. */
 export function pricingFromEnv(): Pricing | undefined {
-  const i = Number(process.env.HARNESS_PRICE_INPUT_PER_MTOK);
-  const o = Number(process.env.HARNESS_PRICE_OUTPUT_PER_MTOK);
-  if (!i || !o) return undefined;
-  return { inputPerMTok: i, outputPerMTok: o };
+  const pricing = {
+    inputPerMTok: Number(process.env.HARNESS_PRICE_INPUT_PER_MTOK),
+    outputPerMTok: Number(process.env.HARNESS_PRICE_OUTPUT_PER_MTOK),
+  };
+  return hasPrices(pricing) ? pricing : undefined;
+}
+
+export function hasPrices(p?: Pricing): p is Pricing {
+  return p !== undefined && [p.inputPerMTok, p.outputPerMTok].every((v) => Number.isFinite(v) && v > 0);
 }

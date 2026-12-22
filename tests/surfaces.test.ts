@@ -10,6 +10,8 @@ import { jsonLogExporter } from "../src/observe/exporters.js";
 import { RunManager, capBudgets, type RunManagerOptions } from "../surfaces/core/run-manager.js";
 import { createHttpApp } from "../surfaces/http/app.js";
 import { createMcpServer } from "../surfaces/mcp/server.js";
+import { claudeAgentSdkRuntime, type ClaudeQueryFn } from "../src/runtimes/claude-agent-sdk.js";
+import { openaiAgentsRuntime } from "../src/runtimes/openai-agents.js";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "harness-surf-"));
 
@@ -183,6 +185,107 @@ describe("HTTP surface", () => {
     });
   });
 
+  describe("cost cap per run", () => {
+    const lookup = defineTool({
+      name: "lookup",
+      description: "Looks up one record by its id.",
+      input: z.object({ id: z.string() }),
+      readOnly: true,
+      async run({ id }) {
+        return `record ${id}`;
+      },
+    });
+    const reader: AgentConfig = { name: "reader", instructions: "Look things up.", tools: [lookup], sensors: [] };
+    // Made-up prices. MockProvider reports 100 input and 20 output tokens a call, so each call costs $0.12.
+    const pricing = { inputPerMTok: 1000, outputPerMTok: 1000 };
+    const threeCalls = () =>
+      new MockProvider([{ toolCalls: [{ name: "lookup", input: { id: "a" } }] }, { toolCalls: [{ name: "lookup", input: { id: "b" } }] }, { text: "Done." }]);
+    const post = async (extra: Partial<RunManagerOptions>, body: object = {}) => {
+      const app = createHttpApp(manager([], { agents: { reader }, ...extra }), { apiKeys: ["secret-key"] });
+      const res = await app.request("/v1/runs", { method: "POST", headers: auth, body: JSON.stringify({ agent: "reader", task: "Look up a and b", wait: true, ...body }) });
+      return { httpStatus: res.status, body: await res.json() };
+    };
+
+    // Every place a cap can come from.
+    const capFrom: Array<[string, Partial<RunManagerOptions>, object]> = [
+      ["the request", {}, { budgets: { maxCostUsd: 0.2 } }],
+      ["the server", { caps: { maxCostUsd: 0.2 } }, {}],
+      ["the agent", { agents: { reader: { ...reader, budgets: { maxCostUsd: 0.2 } } } }, {}],
+    ];
+
+    it.each(capFrom)("a native run stops at a cap from %s and reports its cost", async (_, extra, request) => {
+      const provider = threeCalls();
+      const { httpStatus, body } = await post({ ...extra, pricing, runtimeFor: () => nativeRuntime(provider) }, request);
+      expect(httpStatus).toBe(200);
+      expect(body.result).toMatchObject({ status: "budget_exceeded", steps: 2, reason: expect.stringContaining("max cost ($0.2)") });
+      expect(body.result.costUsd).toBeCloseTo(0.24);
+      expect(provider.requests).toHaveLength(2);
+    });
+
+    it.each(capFrom)("native without prices refuses a cap from %s before any model call", async (_, extra, request) => {
+      const provider = threeCalls();
+      const { httpStatus, body } = await post({ ...extra, runtimeFor: () => nativeRuntime(provider) }, request);
+      expect(httpStatus).toBe(400);
+      expect(body.error).toContain("maxCostUsd: 0.2");
+      expect(body.error).toContain("HARNESS_PRICE_INPUT_PER_MTOK and HARNESS_PRICE_OUTPUT_PER_MTOK");
+      expect(provider.requests).toHaveLength(0);
+    });
+
+    it("openai-agents refuses a cap even with prices, and runs without one", async () => {
+      const runFn = vi.fn(async () => ({ finalOutput: "Done.", history: [], rawResponses: [{ usage: {} }] }));
+      const extra = { pricing, runtimeFor: () => openaiAgentsRuntime({ model: "fake", runFn }) };
+      const refused = await post(extra, { budgets: { maxCostUsd: 0.2 } });
+      expect(refused.httpStatus).toBe(400);
+      expect(refused.body.error).toContain('"openai-agents" runtime doesn\'t enforce a cost cap');
+      expect(runFn).not.toHaveBeenCalled();
+      expect((await post(extra)).body.status).toBe("completed");
+    });
+
+    it("claude-agent-sdk takes a cap without prices", async () => {
+      const budgets: unknown[] = [];
+      const queryFn: ClaudeQueryFn = async function* (params) {
+        budgets.push(params.options?.maxBudgetUsd);
+        yield { type: "result", subtype: "success", result: "Done.", session_id: "s", total_cost_usd: 0.01, usage: {} };
+      };
+      const { httpStatus, body } = await post({ runtimeFor: () => claudeAgentSdkRuntime({ queryFn }) }, { budgets: { maxCostUsd: 0.2 } });
+      expect(httpStatus).toBe(200);
+      expect(body.result).toMatchObject({ status: "completed", costUsd: 0.01 });
+      expect(budgets).toEqual([0.2]);
+    });
+
+    it("refuses a cap on a runtime it doesn't know", async () => {
+      const run = vi.fn();
+      const { httpStatus, body } = await post({ pricing, runtimeFor: () => ({ id: "custom:x", run }) }, { budgets: { maxCostUsd: 0.2 } });
+      expect(httpStatus).toBe(400);
+      expect(body.error).toContain('"custom" runtime');
+      expect(run).not.toHaveBeenCalled();
+    });
+
+    it("with no cap, a native run completes and has a cost only when prices are set", async () => {
+      const priced = await post({ pricing, runtimeFor: () => nativeRuntime(threeCalls()) });
+      expect(priced.body.result.status).toBe("completed");
+      expect(priced.body.result.costUsd).toBeCloseTo(0.36);
+      const unpriced = await post({ runtimeFor: () => nativeRuntime(threeCalls()) });
+      expect(unpriced.body.result.status).toBe("completed");
+      expect(unpriced.body.result).not.toHaveProperty("costUsd");
+    });
+
+    it("a refused request holds no place in the weekly budget", async () => {
+      const shared = { runsDir: tmp(), runtimeFor: () => nativeRuntime(new MockProvider([{ text: "Done." }])) };
+      const app = createHttpApp(manager([], { agents: { reader }, ...shared }), { apiKeys: ["secret-key"] });
+      const send = (extra: object) =>
+        app.request("/v1/runs", {
+          method: "POST",
+          headers: auth,
+          body: JSON.stringify({ agent: "reader", task: "x", wait: true, weeklyBudget: { key: "team-1", cap: 1, timeZone: "UTC" }, ...extra }),
+        });
+      expect((await send({ budgets: { maxCostUsd: 0.2 } })).status).toBe(400);
+      const next = await send({});
+      expect(next.status).toBe(200);
+      expect((await next.json()).result.weeklyBudget).toMatchObject({ used: 1, left: 0 });
+    });
+  });
+
   it("limits concurrent runs per key and hides other callers' runs", async () => {
     const slow = new RunManager({
       agents: { support },
@@ -227,6 +330,12 @@ describe("HTTP surface", () => {
         body: { ...task, weeklyBudget: { key: "team-1", cap: 0, timeZone: "UTC" } },
         status: 429,
         answer: { code: "weekly_budget_used_up" },
+      },
+      {
+        why: "the runtime can't enforce the cost cap",
+        body: { ...task, budgets: { maxCostUsd: 0.2 } },
+        status: 400,
+        answer: { error: expect.stringContaining("cost cap") },
       },
       { why: "the runtime can't be created", body: { ...task, runtime: "broken" }, status: 500, answer: { error: "Internal error" } },
     ])("gives back exactly one place when a start fails because $why", async ({ body, status, answer }) => {

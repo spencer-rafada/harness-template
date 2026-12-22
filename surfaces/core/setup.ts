@@ -5,6 +5,7 @@
  *   HARNESS_RUNTIME            default runtime (native | claude-agent-sdk | openai-agents)
  *   HARNESS_ALLOWED_RUNTIMES   runtimes a caller may pick (comma list). Default: just the default.
  *   HARNESS_MAX_COST_PER_RUN_USD, HARNESS_MAX_STEPS_PER_RUN   server-side caps
+ *   HARNESS_PRICE_INPUT_PER_MTOK, HARNESS_PRICE_OUTPUT_PER_MTOK   native needs both for a cost cap
  *   HARNESS_MAX_QUESTIONS_PER_WEEK   ceiling for the cap in a request's weeklyBudget
  *   HARNESS_MAX_CONCURRENT_RUNS, HARNESS_MAX_REQUESTS_PER_MINUTE   HTTP server only, per API key
  *   HARNESS_LOG=json           structured logs to stdout
@@ -13,7 +14,8 @@
 import { existsSync } from "node:fs";
 import type { Budgets } from "../../src/core/types.js";
 import { loadAllAgents } from "../../src/core/agents.js";
-import { createRuntime } from "../../src/runtimes/index.js";
+import { pricingFromEnv, type Pricing } from "../../src/providers/index.js";
+import { costCapProblem, createRuntime } from "../../src/runtimes/index.js";
 import type { AgentRuntime } from "../../src/runtimes/types.js";
 import { jsonLogExporter, otelExporter } from "../../src/observe/exporters.js";
 import { HttpishError, RunManager, type RunListener } from "./run-manager.js";
@@ -23,6 +25,9 @@ export async function createManagerFromEnv(): Promise<RunManager> {
   const agents = await loadAllAgents();
   const defaultRuntime = process.env.HARNESS_RUNTIME || "native";
   const allowed = new Set((process.env.HARNESS_ALLOWED_RUNTIMES || defaultRuntime).split(",").map((s) => s.trim()));
+  const caps = runCapsFromEnv();
+  const pricing = pricingFromEnv();
+  if (caps.maxCostUsd !== undefined) checkCostCap(allowed, pricing);
   const cache = new Map<string, AgentRuntime>();
 
   const exporters: RunListener[] = [];
@@ -31,7 +36,8 @@ export async function createManagerFromEnv(): Promise<RunManager> {
 
   return new RunManager({
     agents,
-    caps: runCapsFromEnv(),
+    caps,
+    pricing,
     maxQuestionsPerWeek: questionsPerWeekCap(process.env.HARNESS_MAX_QUESTIONS_PER_WEEK),
     runtimeFor: async (name) => {
       const pick = name ?? defaultRuntime;
@@ -41,6 +47,19 @@ export async function createManagerFromEnv(): Promise<RunManager> {
     },
     onEvent: exporters.length ? (e) => exporters.forEach((x) => x(e)) : undefined,
   });
+}
+
+/** Every runtime a caller may pick must be able to enforce the server's cost cap. Goes by name, so no runtime is created. */
+function checkCostCap(allowed: Set<string>, pricing: Pricing | undefined) {
+  for (const name of allowed) {
+    const problem = name && costCapProblem(name, pricing);
+    if (problem) {
+      throw new Error(
+        `HARNESS_MAX_COST_PER_RUN_USD is set, but an allowed runtime can't enforce it. ${problem} ` +
+          `Allowed runtimes come from HARNESS_ALLOWED_RUNTIMES, or HARNESS_RUNTIME when that is blank.`,
+      );
+    }
+  }
 }
 
 /** The per-run caps. A blank setting is left out, because `capBudgets` applies every key it is given. */

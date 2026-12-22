@@ -207,7 +207,7 @@ export interface Budgets {
   maxInputTokens: number;
   maxOutputTokens: number;
   maxWallClockMs: number;
-  /** Optional: only enforced when prices are configured. */
+  /** Optional. Which runtimes enforce it, and what they need: `costCapProblem` in src/runtimes/index.ts. */
   maxCostUsd?: number;
   /** How many times the agent may retry after sensors fail. Keep it small (Stripe uses 1–2). */
   maxVerifyRetries: number;
