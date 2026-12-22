@@ -12,8 +12,10 @@
  *   GET  /v1/weekly-budget?key=&cap=&timeZone=         questions used and left this week
  *
  * Auth: `Authorization: Bearer <key>`, keys from HARNESS_API_KEYS (comma list).
+ * Callers are identified by a SHA-256 hash of the full key.
  * Limits: concurrent runs per key, requests per minute per key, max task length.
  */
+import { createHash } from "node:crypto";
 import { Hono, type Context } from "hono";
 import { streamSSE } from "hono/streaming";
 import { z } from "zod";
@@ -65,7 +67,7 @@ export function createHttpApp(manager: RunManager, opts: HttpOptions) {
     if (opts.apiKeys.length) {
       const key = c.req.header("authorization")?.replace(/^Bearer\s+/i, "");
       if (!key || !opts.apiKeys.includes(key)) return c.json({ error: "Missing or invalid API key" }, 401);
-      caller = `key:${key.slice(0, 6)}`;
+      caller = `key:${createHash("sha256").update(key).digest("hex")}`;
     } else if (!opts.allowNoAuth) {
       return c.json({ error: "Server has no API keys configured (set HARNESS_API_KEYS)" }, 503);
     }
