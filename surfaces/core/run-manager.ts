@@ -7,10 +7,13 @@
  * - Turns "ask a human" policy decisions into pending approvals a surface can resolve
  *   (a button, an API call). Unanswered approvals are rejected after a timeout.
  * - Applies server-side caps every request must stay under.
+ * - Refuses a run whose cost cap its runtime can't enforce.
  * - Refuses a run over its weekly budget, and counts the ones that end with an answer.
  */
 import { randomUUID } from "node:crypto";
 import type { AgentConfig, ApprovalRequest, Approver, Budgets, RunResult } from "../../src/core/types.js";
+import type { Pricing } from "../../src/providers/index.js";
+import { costCapProblem } from "../../src/runtimes/index.js";
 import type { AgentRuntime } from "../../src/runtimes/types.js";
 import { WeeklyBudgetStore, type Admission, type WeeklyBudget, type WeeklyCount } from "../../src/state/weekly-budget.js";
 
@@ -46,6 +49,8 @@ export interface RunManagerOptions {
   runsDir?: string;
   /** Hard caps every run must stay under (e.g. maxCostUsd per request). */
   caps?: Partial<Budgets>;
+  /** Model prices, passed to every run. The native runtime needs them for `costUsd` and `maxCostUsd`. */
+  pricing?: Pricing;
   /** Ceiling for the cap in a request's weekly budget. Unset = the request's cap applies as is. */
   maxQuestionsPerWeek?: number;
   /** Clock for the weekly budget (tests). */
@@ -89,6 +94,9 @@ export class RunManager {
     const agent = this.opts.agents[req.agent];
     if (!agent) throw new HttpishError(404, `Unknown agent "${req.agent}". Available: ${Object.keys(this.opts.agents).join(", ")}`);
     const runtime = await this.opts.runtimeFor(req.runtime);
+    const budgets = capBudgets(req.budgets, this.opts.caps);
+    // Before `admit`, so a refused request holds no place in the weekly budget.
+    this.checkCostCap(runtime, budgets.maxCostUsd ?? agent.budgets?.maxCostUsd);
     const place = req.weeklyBudget && this.admit(req.weeklyBudget);
     const runId = newRunId();
     const record: RunRecord = {
@@ -112,7 +120,8 @@ export class RunManager {
         task: req.task,
         runId,
         runsDir: this.opts.runsDir,
-        budgets: capBudgets(req.budgets, this.opts.caps),
+        budgets,
+        pricing: this.opts.pricing,
         approver: this.approverFor(record),
         onEvent: (e) => this.emit(record, e),
       }))()
@@ -149,6 +158,11 @@ export class RunManager {
   /** This week's counts for a budget key. Throws 503 when they can't be read. */
   weeklyCount(budget: WeeklyBudget): WeeklyCount {
     return this.readable(() => this.weekly.read(this.capWeekly(budget), this.now()));
+  }
+
+  private checkCostCap(runtime: AgentRuntime, maxCostUsd: number | undefined) {
+    const problem = maxCostUsd === undefined ? undefined : costCapProblem(runtime.id, this.opts.pricing);
+    if (problem) throw new HttpishError(400, `Can't enforce this run's cost cap (maxCostUsd: ${maxCostUsd}). ${problem}`);
   }
 
   /** Holds a place in the weekly budget, or throws the refusal. */

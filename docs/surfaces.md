@@ -138,7 +138,8 @@ Only the requester (or `DISCORD_APPROVER_ROLE`) can approve.
 | `HARNESS_API_KEYS` | — | Comma list. Required when `NODE_ENV=production` |
 | `HARNESS_RUNTIME` | `native` | Default runtime |
 | `HARNESS_ALLOWED_RUNTIMES` | the default | Runtimes a caller may choose |
-| `HARNESS_MAX_COST_PER_RUN_USD` | — | Cap per run (needs prices set) |
+| `HARNESS_MAX_COST_PER_RUN_USD` | — | Cost cap per run. Every allowed runtime must be able to enforce it (below) |
+| `HARNESS_PRICE_INPUT_PER_MTOK`, `HARNESS_PRICE_OUTPUT_PER_MTOK` | — | USD per million tokens. `native` needs both for `result.costUsd` and for a cost cap |
 | `HARNESS_MAX_STEPS_PER_RUN` | — | Cap per run |
 | `HARNESS_MAX_QUESTIONS_PER_WEEK` | — | Ceiling for `weeklyBudget.cap`. Startup fails if it isn't a whole number |
 | `HARNESS_MAX_CONCURRENT_RUNS` | 3 | Per API key. A run counts from its request until it ends; a start that fails gives its place back |
@@ -150,6 +151,16 @@ The `HARNESS_MAX_*` settings in this table are checked at startup: a bad value s
 naming the setting. Cost takes a number above 0. Steps, concurrent runs and requests per minute take a
 whole number of 1 or more. Blank means the default. Only the HTTP server
 reads the limits on concurrent runs and requests per minute.
+
+**Cost cap:** `native` enforces it when both prices are set to numbers above 0. `claude-agent-sdk`
+enforces it without prices. `openai-agents` doesn't enforce one.
+
+- With `HARNESS_MAX_COST_PER_RUN_USD` set, startup fails if any allowed runtime can't enforce it.
+- A run whose cap can't be enforced on its runtime gets a 400 that says why, before any model call.
+  That covers `budgets.maxCostUsd` in the request and in the agent's own config.
+- With no cost cap, prices are optional.
+
+[Runtimes](runtimes.md#cost-cap) says what the cost includes.
 
 ## Observability in production
 

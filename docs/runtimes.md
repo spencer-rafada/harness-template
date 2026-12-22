@@ -51,9 +51,30 @@ const result = await runtime.run({ agent, task });
 - **`onFinish` hook:** runs in `finishRun`, so it works the same on every runtime: it gets the run's
   tool records, and its `output` becomes the run's `output`. An output that can't be written as JSON
   fails the run. The hook has no time limit: `maxWallClockMs` doesn't stop it.
-- **Budgets:** `maxSteps` → SDK max turns; `maxCostUsd` → Claude's `maxBudgetUsd`; wall clock → abort.
+- **Budgets:** `maxSteps` → SDK max turns; `maxCostUsd` → Claude's `maxBudgetUsd`
+  (see [Cost cap](#cost-cap)); wall clock → abort.
 - **Tracing:** model calls, tool calls, sensors, and results go to `.runs/<runId>/`, so evals and
   `analyze` compare runtimes fairly.
+
+## Cost cap
+
+`budgets.maxCostUsd` caps what one run may spend. What it needs depends on the runtime:
+
+| Runtime | Enforces it | Needs |
+|---|---|---|
+| `native` | Yes | `HARNESS_PRICE_INPUT_PER_MTOK` and `HARNESS_PRICE_OUTPUT_PER_MTOK`, both above 0 |
+| `claude-agent-sdk` | Yes, through the SDK's `maxBudgetUsd` (at least $0.01) | Nothing: the SDK works out the cost |
+| `openai-agents` | No | — |
+
+- **On a surface,** a cap the runtime can't enforce is refused: at startup for the server's cap, with
+  a 400 for a run's cap. See [Server settings](surfaces.md#server-settings).
+- **On the CLI and in evals,** there is no such check. Set both prices when an agent on `native` has a cap.
+- **`native` checks before each model call,** so a run can end above its cap by the cost of its last call.
+- **What `native` counts:** the tokens of the run's own model calls, at the two prices. Cached tokens
+  count at the full input price, and the planning model at the same prices as the main one. Compaction
+  summaries, sub-agent runs and `llmJudge` calls aren't counted.
+
+`costCapProblem` in `src/runtimes/index.ts` holds these rules.
 
 ## Limits of the SDK adapters
 
@@ -79,4 +100,5 @@ The harness a model was trained with is not always the best one for your task �
 
 Implement `AgentRuntime` (`src/runtimes/types.ts`): one `run()` that uses `setupRun`,
 `createToolExecutor`, `checkAnswer`, and `finishRun` from `src/runtimes/common.ts`, then register it
-in `src/runtimes/index.ts`. Good candidates: Google ADK, Mastra, LangGraph, Vercel AI SDK agents.
+in `src/runtimes/index.ts`. If it enforces `maxCostUsd`, say so in `costCapProblem` there; until then
+surfaces refuse a cost cap on it. Good candidates: Google ADK, Mastra, LangGraph, Vercel AI SDK agents.

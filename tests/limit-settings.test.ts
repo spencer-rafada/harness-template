@@ -7,6 +7,7 @@ import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { pricingFromEnv } from "../src/index.js";
 import { capBudgets } from "../surfaces/core/run-manager.js";
 import { createManagerFromEnv, httpLimitsFromEnv, questionsPerWeekCap, runCapsFromEnv } from "../surfaces/core/setup.js";
 
@@ -14,6 +15,14 @@ const COST = "HARNESS_MAX_COST_PER_RUN_USD";
 const STEPS = "HARNESS_MAX_STEPS_PER_RUN";
 const CONCURRENT = "HARNESS_MAX_CONCURRENT_RUNS";
 const REQUESTS = "HARNESS_MAX_REQUESTS_PER_MINUTE";
+const RUNTIME = "HARNESS_RUNTIME";
+const ALLOWED = "HARNESS_ALLOWED_RUNTIMES";
+const PRICE_IN = "HARNESS_PRICE_INPUT_PER_MTOK";
+const PRICE_OUT = "HARNESS_PRICE_OUTPUT_PER_MTOK";
+// Blank, so a local .env can't change a result.
+const noRuntimeOrPrices = { [RUNTIME]: "", [ALLOWED]: "", [PRICE_IN]: "", [PRICE_OUT]: "" };
+// Made-up prices.
+const prices = { [PRICE_IN]: "3", [PRICE_OUT]: "5" };
 
 const settings = [
   { name: COST, read: (v?: string) => runCapsFromEnv({ [COST]: v }).maxCostUsd, unset: undefined },
@@ -68,7 +77,7 @@ describe("createManagerFromEnv", () => {
   afterEach(() => vi.unstubAllEnvs());
 
   const stub = (env: Record<string, string>) => {
-    for (const [k, v] of Object.entries({ [COST]: "", [STEPS]: "", HARNESS_MAX_QUESTIONS_PER_WEEK: "", ...env })) vi.stubEnv(k, v);
+    for (const [k, v] of Object.entries({ [COST]: "", [STEPS]: "", HARNESS_MAX_QUESTIONS_PER_WEEK: "", ...noRuntimeOrPrices, ...env })) vi.stubEnv(k, v);
   };
 
   it.each([COST, STEPS])("rejects when %s isn't a valid number", async (name) => {
@@ -77,8 +86,55 @@ describe("createManagerFromEnv", () => {
   });
 
   it("gives the caps to the run manager", async () => {
-    stub({ [COST]: "0.5", [STEPS]: "10" });
+    stub({ [COST]: "0.5", [STEPS]: "10", ...prices });
     expect((await createManagerFromEnv())["opts"].caps).toStrictEqual({ maxCostUsd: 0.5, maxSteps: 10 });
+  });
+
+  it("gives the prices to the run manager", async () => {
+    stub(prices);
+    expect((await createManagerFromEnv())["opts"].pricing).toStrictEqual({ inputPerMTok: 3, outputPerMTok: 5 });
+  });
+
+  const badPrices = ["", "  ", "abc", "0", "-3", "Infinity"];
+
+  it.each(badPrices)("counts a price of %j as not set", (bad) => {
+    stub({ ...prices, [PRICE_IN]: bad });
+    expect(pricingFromEnv()).toBeUndefined();
+    stub({ ...prices, [PRICE_OUT]: bad });
+    expect(pricingFromEnv()).toBeUndefined();
+  });
+
+  describe("with a cost cap", () => {
+    it.each<[string, Record<string, string>, string[]]>([
+      ["native without prices", {}, [PRICE_IN, PRICE_OUT]],
+      ["native without an output price", { ...prices, [PRICE_OUT]: "" }, [PRICE_IN, PRICE_OUT]],
+      ["native with a negative input price", { ...prices, [PRICE_IN]: "-3" }, [PRICE_IN, PRICE_OUT]],
+      ["openai-agents, even with prices", { ...prices, [RUNTIME]: "openai-agents" }, ['"openai-agents" runtime', ALLOWED]],
+      ["claude-agent-sdk next to native without prices", { [RUNTIME]: "claude-agent-sdk", [ALLOWED]: "claude-agent-sdk, native" }, [PRICE_IN, PRICE_OUT]],
+      ["native with prices next to openai-agents", { ...prices, [ALLOWED]: "native,openai-agents" }, ['"openai-agents" runtime', ALLOWED]],
+    ])("refuses %s", async (_, env, named) => {
+      stub({ [COST]: "0.5", ...env });
+      const error: Error = await createManagerFromEnv().then(
+        () => expect.unreachable("startup should fail"),
+        (e) => e,
+      );
+      for (const text of [COST, ...named]) expect(error.message).toContain(text);
+    });
+
+    // HARNESS_MODEL is blank, so creating a native runtime at startup would fail.
+    it.each<[string, Record<string, string>]>([
+      ["native with both prices", prices],
+      ["claude-agent-sdk without prices", { [RUNTIME]: "claude-agent-sdk" }],
+      ["native with prices next to claude-agent-sdk", { ...prices, [ALLOWED]: "native,claude-agent-sdk," }],
+    ])("accepts %s", async (_, env) => {
+      stub({ [COST]: "0.5", HARNESS_MODEL: "", ...env });
+      expect((await createManagerFromEnv())["opts"].caps).toStrictEqual({ maxCostUsd: 0.5 });
+    });
+  });
+
+  it.each(badPrices)("with no cost cap, starts every runtime with a price of %j", async (bad) => {
+    stub({ [ALLOWED]: "native,claude-agent-sdk,openai-agents", [PRICE_IN]: bad, [PRICE_OUT]: bad });
+    expect((await createManagerFromEnv())["opts"].pricing).toBeUndefined();
   });
 });
 
@@ -97,6 +153,7 @@ describe.concurrent("HTTP server startup", { timeout: 60_000 }, () => {
         HARNESS_API_KEYS: "",
         PORT: "0",
         ...Object.fromEntries(settings.map((s) => [s.name, ""])),
+        ...noRuntimeOrPrices,
         ...env,
       },
     });
@@ -123,6 +180,14 @@ describe.concurrent("HTTP server startup", { timeout: 60_000 }, () => {
     await server.stop();
     expect(server.code).toBe(1);
     expect(server.stderr).toContain(`${name} must be`);
+  });
+
+  it("exits with an error when a cost cap is set and native has no prices", async () => {
+    const server = await start({ [COST]: "0.5" });
+    await server.stop();
+    expect(server.code).toBe(1);
+    expect(server.stderr).toContain(`${COST} is set`);
+    expect(server.stderr).toContain(`${PRICE_IN} and ${PRICE_OUT}`);
   });
 
   it("checks a value that comes from .env", async () => {
