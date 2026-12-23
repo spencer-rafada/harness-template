@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -9,13 +9,14 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { pricingFromEnv } from "../src/index.js";
 import { capBudgets } from "../surfaces/core/run-manager.js";
-import { createManagerFromEnv, httpLimitsFromEnv, questionsPerWeekCap, runCapsFromEnv } from "../surfaces/core/setup.js";
+import { createManagerFromEnv, httpLimitsFromEnv, keepRunsDaysFromEnv, questionsPerWeekCap, runCapsFromEnv } from "../surfaces/core/setup.js";
 
 const COST = "HARNESS_MAX_COST_PER_RUN_USD";
 const STEPS = "HARNESS_MAX_STEPS_PER_RUN";
 const SECONDS = "HARNESS_MAX_SECONDS_PER_RUN";
 const CONCURRENT = "HARNESS_MAX_CONCURRENT_RUNS";
 const REQUESTS = "HARNESS_MAX_REQUESTS_PER_MINUTE";
+const KEEP_DAYS = "HARNESS_KEEP_RUNS_DAYS";
 const RUNTIME = "HARNESS_RUNTIME";
 const ALLOWED = "HARNESS_ALLOWED_RUNTIMES";
 const PRICE_IN = "HARNESS_PRICE_INPUT_PER_MTOK";
@@ -37,6 +38,7 @@ const settings = [
   { name: SECONDS, read: readSeconds, unset: undefined },
   { name: CONCURRENT, read: (v?: string) => httpLimitsFromEnv({ [CONCURRENT]: v }).maxConcurrentRunsPerKey, unset: 3 },
   { name: REQUESTS, read: (v?: string) => httpLimitsFromEnv({ [REQUESTS]: v }).maxRequestsPerMinutePerKey, unset: 60 },
+  { name: KEEP_DAYS, read: (v?: string) => keepRunsDaysFromEnv({ [KEEP_DAYS]: v }), unset: undefined },
 ];
 const wholeNumberSettings = settings.filter((s) => s.name !== COST);
 const readCost = settings[0]!.read;
@@ -177,6 +179,9 @@ describe.concurrent("HTTP server startup", { timeout: 60_000 }, () => {
     return {
       code: child.exitCode,
       stderr,
+      /** Resolves once it has exited, with the exit code and everything it wrote to stderr. */
+      exited: closed.then(() => ({ code: child.exitCode, stderr })),
+      alive: () => child.exitCode === null,
       stop: async () => {
         child.kill("SIGKILL");
         await closed;
@@ -225,6 +230,73 @@ describe.concurrent("HTTP server startup", { timeout: 60_000 }, () => {
     } finally {
       await server.stop();
     }
+  });
+
+  describe("deleting old run folders", () => {
+    // The server uses .runs under its working directory, so these always run in a temp folder.
+    function oldRun() {
+      const dir = mkdtempSync(join(tmpdir(), "harness-keep-"));
+      const run = join(dir, ".runs", "2026-01-02T03-04-05-a1b2c3");
+      mkdirSync(run, { recursive: true });
+      writeFileSync(join(run, "trace.jsonl"), "{}\n");
+      const at = new Date(Date.now() - 31 * 86_400_000);
+      utimesSync(join(run, "trace.jsonl"), at, at);
+      return { dir, run };
+    }
+
+    /** Resolves once the server answers. Another process can take the free port first; then it tries another. */
+    async function startAnswering(env: NodeJS.ProcessEnv, cwd: string) {
+      for (;;) {
+        const port = await freePort();
+        const server = await start({ ...env, PORT: String(port) }, cwd);
+        while (server.alive()) {
+          const ok = await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(1000) }).then((r) => r.ok, () => false);
+          if (ok && server.alive()) return server;
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        const { stderr } = await server.exited;
+        if (!stderr.includes("EADDRINUSE")) throw new Error(`The server exited: ${stderr}`);
+      }
+    }
+
+    it("deletes one at start when the setting is 30", async () => {
+      const { dir, run } = oldRun();
+      const server = await start({ [KEEP_DAYS]: "30" }, dir);
+      try {
+        await vi.waitFor(() => expect(existsSync(run)).toBe(false), 10_000);
+      } finally {
+        await server.stop();
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it.each([["blank", ""], ["unset", undefined]])("keeps it when the setting is %s", async (_, value) => {
+      const { dir, run } = oldRun();
+      const server = await startAnswering({ [KEEP_DAYS]: value }, dir);
+      try {
+        // The first check would run when the port is bound, before the server can answer.
+        expect(existsSync(run)).toBe(true);
+      } finally {
+        await server.stop();
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it("deletes nothing when the port is already in use", async () => {
+      const { dir, run } = oldRun();
+      const other = createServer().listen(0);
+      await once(other, "listening");
+      try {
+        const server = await start({ [KEEP_DAYS]: "30", PORT: String((other.address() as AddressInfo).port) }, dir);
+        const { code, stderr } = await server.exited;
+        expect(code).toBe(1);
+        expect(stderr).toContain("EADDRINUSE");
+        expect(existsSync(run)).toBe(true);
+      } finally {
+        other.close();
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
   });
 });
 

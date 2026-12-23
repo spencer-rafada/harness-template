@@ -7,6 +7,7 @@
  *   artifacts/       offloaded tool outputs, transcripts, files the agent writes
  *   result.json      final result
  * Next to the run folders, budgets/ holds the weekly question counts (weekly-budget.ts).
+ * The HTTP server can delete old run folders (run-cleanup.ts).
  * Files are the agent's durable memory. Context is just a window onto them.
  */
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
@@ -62,7 +63,10 @@ export function createRunStore(baseDir = ".runs", runId = newRunId()): RunStore 
   };
 }
 
-function newRunId(): string {
+/** The names `newRunId` makes. Cleanup deletes only folders that match, so change the two together. */
+export const RUN_ID = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-[0-9a-f]{6}$/;
+
+export function newRunId(): string {
   const ts = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
   return `${ts}-${randomUUID().slice(0, 6)}`;
 }

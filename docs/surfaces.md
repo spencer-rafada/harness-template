@@ -146,6 +146,7 @@ Only the requester (or `DISCORD_APPROVER_ROLE`) can approve.
 | `HARNESS_MAX_QUESTIONS_PER_WEEK` | — | Ceiling for `weeklyBudget.cap`. Startup fails if it isn't a whole number |
 | `HARNESS_MAX_CONCURRENT_RUNS` | 3 | Per API key. A run counts from its request until it ends; a start that fails gives its place back |
 | `HARNESS_MAX_REQUESTS_PER_MINUTE` | 60 | Per API key |
+| `HARNESS_KEEP_RUNS_DAYS` | — | HTTP server only. Deletes run folders last written more than this many days ago (below). Blank keeps every run |
 | `HARNESS_LOG=json` | off | Structured JSON logs to stdout |
 | `HARNESS_OTEL=1` | off | OpenTelemetry spans (set up the OTel SDK + exporter in your process) |
 
@@ -172,9 +173,25 @@ enforces it without prices. `openai-agents` doesn't enforce one.
 
 [Runtimes](runtimes.md#cost-cap) says what the cost includes.
 
+**Deleting old run folders:** with `HARNESS_KEEP_RUNS_DAYS` set, the HTTP server checks `.runs/` when it
+starts and every 24 hours after. It takes a whole number of 1 or more; anything else stops startup with
+an error naming the setting.
+
+- **A deleted run can't be resumed**, and `analyze` and `improve` no longer see it.
+- **Age** is the date of the newest file in the folder. A folder exactly that many days old stays.
+- **Only folders named like a run id are deleted.** `budgets/`, `evals/`, `improve/` and anything else in
+  `.runs/` stay, and links inside it are not followed.
+- **A run this server is still running, or that waits for an approval, is kept.** So is any folder written
+  since the oldest of those runs started, which covers sub-agents.
+- **Use one server process per runs folder.** The server can't tell a run going in another process from
+  one that crashed, so it deletes both by age.
+- **A folder that can't be deleted** is logged to stderr by run id. The next check tries again, unless the
+  failed delete left the folder with no files: its date is then new, so it waits that many days again.
+
 ## Observability in production
 
 - **Traces** for every run are still written to `.runs/<runId>/`, so `analyze` and `improve` work on production runs.
+  `HARNESS_KEEP_RUNS_DAYS` deletes old ones (above).
 - **JSON logs** (`HARNESS_LOG=json`) are picked up by most hosts and log tools.
 - **OpenTelemetry** (`HARNESS_OTEL=1`) sends one span per run, with child spans per model call
   and tool call (GenAI semantic conventions: tokens, model, tool name, errors). Point your OTel
