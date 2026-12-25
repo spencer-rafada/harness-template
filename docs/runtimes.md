@@ -71,9 +71,10 @@ const result = await runtime.run({ agent, task });
   a 400 for a run's cap. See [Server settings](surfaces.md#server-settings).
 - **On the CLI and in evals,** there is no such check. Set both prices when an agent on `native` has a cap.
 - **`native` checks before each model call,** so a run can end above its cap by the cost of its last call.
-- **What `native` counts:** the tokens the provider reports for the run's own model calls. A provider that reports no usage counts as 0, so the cap needs one that does. Compaction
-  summaries, sub-agent runs, `llmJudge` calls and calls cut off by the [time limit](#time-limit) or the
-  caller aren't counted.
+- **What `native` counts:** the tokens the provider reports for the run's own model calls. A provider
+  that reports no usage counts as 0, so the cap needs one that does. Compaction summaries, sub-agent
+  runs, `llmJudge` calls and calls cut off by the [time limit](#time-limit) or the caller aren't
+  counted.
 - **At which prices:** see [Prices](#prices).
 - **Sub-agents on `native`** run without prices, so a sub-agent's own `maxCostUsd` isn't applied.
 
@@ -156,7 +157,8 @@ The harness a model was trained with is not always the best one for your task â€
 ## Adding a runtime
 
 Implement `AgentRuntime` (`src/runtimes/types.ts`): one `run()` that uses `setupRun`,
-`createToolExecutor`, `checkAnswer`, and `finishRun` from `src/runtimes/common.ts`, then register it
-in `src/runtimes/index.ts`. Pass `finishRun` the run's `costUsd`: add up `callCost`
-(`src/providers/prices.ts`) for each model call, or use the cost your engine reports. If it enforces `maxCostUsd`, say so in `costCapProblem` there; until then
-surfaces refuse a cost cap on it. Good candidates: Google ADK, Mastra, LangGraph, Vercel AI SDK agents.
+`createToolExecutor`, `checkAnswer`, and `finishRun` from `src/runtimes/common.ts`, then register it in
+`src/runtimes/index.ts`. Pass `finishRun` the run's `costUsd`: add up `callCost`
+(`src/providers/prices.ts`) for each model call, or use the cost your engine reports. If it enforces
+`maxCostUsd`, say so in `costCapProblem` there; until then surfaces refuse a cost cap on it. Good
+candidates: Google ADK, Mastra, LangGraph, Vercel AI SDK agents.
