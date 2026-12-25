@@ -60,8 +60,8 @@ function fakeClaude(answers: string[]): { fn: ClaudeQueryFn; calls: any[] } {
       await harness.callTool("get_stat", { team: "Falcons" });
       await harness.callTool("send_report", { to: "coach@example.com" });
     }
-    yield { type: "assistant", message: { content: [{ type: "text", text: answers[i] }], usage: { input_tokens: 100, output_tokens: 20, cache_read_input_tokens: 50 }, stop_reason: "end_turn" } };
-    yield { type: "result", subtype: "success", result: answers[i], session_id: "sess-1", total_cost_usd: 0.01, usage: { input_tokens: 100, output_tokens: 20, cache_read_input_tokens: 50 } };
+    yield { type: "assistant", message: { content: [{ type: "text", text: answers[i] }], usage: { input_tokens: 100, output_tokens: 20, cache_read_input_tokens: 50, cache_creation_input_tokens: 10 }, stop_reason: "end_turn" } };
+    yield { type: "result", subtype: "success", result: answers[i], session_id: "sess-1", total_cost_usd: 0.01, usage: { input_tokens: 100, output_tokens: 20, cache_read_input_tokens: 50, cache_creation_input_tokens: 10 } };
   };
   return { fn, calls };
 }
@@ -85,7 +85,8 @@ describe("claude-agent-sdk runtime", () => {
     expect(calls[1].prompt).toContain("not in any tool result");
     expect(r.status).toBe("completed");
     expect(r.costUsd).toBeCloseTo(0.02);
-    expect(r.cacheHitRate).toBeCloseTo(50 / 150);
+    expect(r.usage).toEqual({ inputTokens: 320, cachedInputTokens: 100, cacheWriteInputTokens: 20, outputTokens: 40 });
+    expect(r.cacheHitRate).toBeCloseTo(50 / 160);
   });
 
   it("maps SDK budget errors to budget_exceeded", async () => {
