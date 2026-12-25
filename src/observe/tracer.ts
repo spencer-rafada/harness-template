@@ -8,7 +8,7 @@ import { join } from "node:path";
 
 export type TraceEvent =
   | { type: "run_start"; agent: string; provider: string; task: string; resumed?: boolean; depth?: number }
-  | { type: "model_call"; step: number; provider: string; latencyMs: number; inputTokens: number; outputTokens: number; cachedInputTokens?: number; stopReason: string; text?: string; cutOff?: undefined }
+  | { type: "model_call"; step: number; provider: string; latencyMs: number; inputTokens: number; outputTokens: number; cachedInputTokens?: number; cacheWriteInputTokens?: number; stopReason: string; text?: string; cutOff?: undefined }
   /** A call stopped before it answered. It has no token counts: the provider never sent them, so they are unknown, not 0. */
   | { type: "model_call"; step: number; provider: string; latencyMs: number; cutOff: true }
   | { type: "tool_call"; step: number; name: string; input: unknown; isError: boolean; latencyMs: number; outputPreview: string; offloaded: boolean; timedOut?: boolean }

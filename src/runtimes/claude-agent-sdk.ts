@@ -47,7 +47,7 @@ export function claudeAgentSdkRuntime(opts: ClaudeAgentSdkOptions = {}): AgentRu
       const task = o.task;
       const s = setupRun({ agent: o.agent, budgets: o.budgets, runsDir: o.runsDir, runId: o.runId, echo: o.echo, onEvent: o.onEvent });
       const toolRecords: ToolRecord[] = [];
-      const usage: Usage = { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 };
+      const usage: Usage = { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, cacheWriteInputTokens: 0 };
       let step = 0;
       let costUsd = 0;
       const hookCtx = (): HookContext => ({ runId: s.store.runId, runDir: s.store.runDir, task, step, usage });
@@ -154,6 +154,7 @@ export function claudeAgentSdkRuntime(opts: ClaudeAgentSdkOptions = {}): AgentRu
                 inputTokens: (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0),
                 outputTokens: u.output_tokens ?? 0,
                 cachedInputTokens: u.cache_read_input_tokens ?? 0,
+                cacheWriteInputTokens: u.cache_creation_input_tokens ?? 0,
                 stopReason: msg.message?.stop_reason ?? "unknown",
                 text: text.slice(0, 500) || undefined,
               });
@@ -171,6 +172,7 @@ export function claudeAgentSdkRuntime(opts: ClaudeAgentSdkOptions = {}): AgentRu
           usage.inputTokens += (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0);
           usage.outputTokens += u.output_tokens ?? 0;
           usage.cachedInputTokens = (usage.cachedInputTokens ?? 0) + (u.cache_read_input_tokens ?? 0);
+          usage.cacheWriteInputTokens = (usage.cacheWriteInputTokens ?? 0) + (u.cache_creation_input_tokens ?? 0);
 
           if (resultMsg.subtype !== "success") {
             const budget = resultMsg.subtype === "error_max_turns" || resultMsg.subtype === "error_max_budget_usd";

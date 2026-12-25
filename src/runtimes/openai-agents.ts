@@ -9,8 +9,9 @@
  * model providers (e.g. the AI SDK adapter) — pass a model instance as `model`.
  */
 import { randomUUID } from "node:crypto";
-import { Agent, MaxTurnsExceededError, run, tool } from "@openai/agents";
+import { Agent, MaxTurnsExceededError, getDefaultOpenAIClient, run, tool } from "@openai/agents";
 import type { HookContext, RunStatus, ToolRecord, Usage } from "../core/types.js";
+import { callCost, openaiPricedAs } from "../providers/prices.js";
 import { checkAnswer, createToolExecutor, feedbackMessage, finishRun, setupRun, startNotes } from "./common.js";
 import type { AgentRuntime, HarnessToolBridge } from "./types.js";
 
@@ -27,6 +28,9 @@ export interface OpenAIAgentsOptions {
   runFn?: OpenAIRunFn;
 }
 
+/** Where the SDK sends its calls: the app's default client, or a new one that reads OPENAI_BASE_URL. */
+const sdkBaseURL = () => getDefaultOpenAIClient()?.baseURL ?? (process.env.OPENAI_BASE_URL?.trim() || "https://api.openai.com/v1");
+
 export function openaiAgentsRuntime(opts: OpenAIAgentsOptions = {}): AgentRuntime {
   const model = opts.model ?? process.env.HARNESS_MODEL;
   const runFn: OpenAIRunFn = opts.runFn ?? ((agent, input, options) => run(agent, input, options) as any);
@@ -39,7 +43,12 @@ export function openaiAgentsRuntime(opts: OpenAIAgentsOptions = {}): AgentRuntim
       const task = o.task;
       const s = setupRun({ agent: o.agent, budgets: o.budgets, runsDir: o.runsDir, runId: o.runId, echo: o.echo, onEvent: o.onEvent });
       const toolRecords: ToolRecord[] = [];
-      const usage: Usage = { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 };
+      const usage: Usage = { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, cacheWriteInputTokens: 0 };
+      let costUsd = o.pricing ? 0 : undefined;
+      const priced = {
+        id: `openai-agents:${typeof model === "string" ? model : "custom"}`,
+        pricedAs: typeof model === "string" ? openaiPricedAs(model, sdkBaseURL()) : undefined,
+      };
       let step = 0;
       const hookCtx = (): HookContext => ({ runId: s.store.runId, runDir: s.store.runDir, task, step, usage });
       const execute = createToolExecutor({ setup: s, toolRecords, getStep: () => step, hookCtx, approver: o.approver, signal: o.signal, runsDir: o.runsDir, depth: o.depth });
@@ -68,7 +77,7 @@ export function openaiAgentsRuntime(opts: OpenAIAgentsOptions = {}): AgentRuntim
       const abort = new AbortController();
       o.signal?.addEventListener("abort", () => abort.abort(), { once: true });
       const timer = setTimeout(() => abort.abort(), s.budgets.maxWallClockMs);
-      s.tracer.emit({ type: "run_start", agent: o.agent.name, provider: `openai-agents:${typeof model === "string" ? model : "custom"}`, task, depth: o.depth ?? 0 });
+      s.tracer.emit({ type: "run_start", agent: o.agent.name, provider: priced.id, task, depth: o.depth ?? 0 });
 
       let status: RunStatus = "error";
       let answer = "";
@@ -83,18 +92,24 @@ export function openaiAgentsRuntime(opts: OpenAIAgentsOptions = {}): AgentRuntim
             step++;
             const u = r.usage ?? {};
             const details = Array.isArray(u.inputTokensDetails) ? u.inputTokensDetails : [u.inputTokensDetails ?? {}];
-            const cached = details.reduce((a: number, d: any) => a + (d?.cached_tokens ?? 0), 0);
-            usage.inputTokens += u.inputTokens ?? 0;
-            usage.outputTokens += u.outputTokens ?? 0;
-            usage.cachedInputTokens = (usage.cachedInputTokens ?? 0) + cached;
+            const count = (key: string): number => details.reduce((a: number, d: any) => a + (d?.[key] ?? 0), 0);
+            const call = {
+              inputTokens: u.inputTokens ?? 0,
+              outputTokens: u.outputTokens ?? 0,
+              cachedInputTokens: count("cached_tokens"),
+              cacheWriteInputTokens: count("cache_write_tokens"),
+            };
+            usage.inputTokens += call.inputTokens;
+            usage.outputTokens += call.outputTokens;
+            usage.cachedInputTokens = (usage.cachedInputTokens ?? 0) + call.cachedInputTokens;
+            usage.cacheWriteInputTokens = (usage.cacheWriteInputTokens ?? 0) + call.cacheWriteInputTokens;
+            if (o.pricing) costUsd = (costUsd ?? 0) + callCost(call, priced, o.pricing);
             s.tracer.emit({
               type: "model_call",
               step,
               provider: "openai-agents",
               latencyMs: 0,
-              inputTokens: u.inputTokens ?? 0,
-              outputTokens: u.outputTokens ?? 0,
-              cachedInputTokens: cached,
+              ...call,
               stopReason: "n/a",
             });
           }
@@ -133,7 +148,7 @@ export function openaiAgentsRuntime(opts: OpenAIAgentsOptions = {}): AgentRuntim
         clearTimeout(timer);
       }
 
-      return finishRun(s, { status, answer, reason, steps: step, usage, toolRecords, hookCtx: hookCtx(), pricing: o.pricing });
+      return finishRun(s, { status, answer, reason, steps: step, usage, toolRecords, hookCtx: hookCtx(), costUsd });
     },
   };
 }

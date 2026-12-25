@@ -10,11 +10,13 @@ import type {
   TextPart,
   ToolCallPart,
 } from "../core/types.js";
+import { openaiPricedAs } from "./prices.js";
 
 type ChatMessage = OpenAI.Chat.Completions.ChatCompletionMessageParam;
 
 export class OpenAIProvider implements ModelProvider {
   readonly id: string;
+  readonly pricedAs?: string;
   private client: OpenAI;
   /** OpenAI-compatible servers (Ollama, vLLM, LM Studio) expect max_tokens; OpenAI expects max_completion_tokens. */
   private compatible: boolean;
@@ -30,6 +32,7 @@ export class OpenAIProvider implements ModelProvider {
       // Retries 429/5xx with backoff. Configure with HARNESS_MAX_RETRIES.
       maxRetries: Number(process.env.HARNESS_MAX_RETRIES ?? 3),
     });
+    this.pricedAs = openaiPricedAs(model, this.client.baseURL);
   }
 
   async complete(req: CompletionRequest): Promise<CompletionResponse> {
@@ -114,6 +117,7 @@ export class OpenAIProvider implements ModelProvider {
         inputTokens: res.usage?.prompt_tokens ?? 0,
         outputTokens: res.usage?.completion_tokens ?? 0,
         cachedInputTokens: res.usage?.prompt_tokens_details?.cached_tokens ?? 0,
+        cacheWriteInputTokens: res.usage?.prompt_tokens_details?.cache_write_tokens ?? 0,
       },
     };
   }

@@ -9,10 +9,12 @@ import type {
 
 export class AnthropicProvider implements ModelProvider {
   readonly id: string;
+  readonly pricedAs: string;
   private client: Anthropic;
 
   constructor(private model: string, opts: { apiKey?: string } = {}) {
     this.id = `anthropic:${model}`;
+    this.pricedAs = this.id;
     this.client = new Anthropic({
       apiKey: opts.apiKey ?? process.env.ANTHROPIC_API_KEY,
       // Retries 429/5xx with backoff. Configure with HARNESS_MAX_RETRIES.
@@ -92,6 +94,7 @@ export class AnthropicProvider implements ModelProvider {
           (res.usage.cache_creation_input_tokens ?? 0),
         outputTokens: res.usage.output_tokens,
         cachedInputTokens: res.usage.cache_read_input_tokens ?? 0,
+        cacheWriteInputTokens: res.usage.cache_creation_input_tokens ?? 0,
       },
     };
   }

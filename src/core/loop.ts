@@ -33,8 +33,9 @@ import type {
   Usage,
 } from "./types.js";
 import { compactMessages } from "../context/compact.js";
-import { checkAnswer, cost, createToolExecutor, feedbackMessage, finishRun, setupRun, startNotes } from "../runtimes/common.js";
+import { checkAnswer, createToolExecutor, feedbackMessage, finishRun, setupRun, startNotes } from "../runtimes/common.js";
 import type { Pricing } from "../providers/index.js";
+import { callCost } from "../providers/prices.js";
 
 export interface RunOptions {
   provider: ModelProvider;
@@ -77,7 +78,9 @@ export async function runAgent(opts: RunOptions): Promise<RunResult> {
   const toolSpecs = registry.specs();
 
   let messages: Message[] = saved?.messages ?? [];
-  const usage: Usage = { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 };
+  const usage: Usage = { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, cacheWriteInputTokens: 0 };
+  /** The sum of each finished call's cost. Undefined without prices. */
+  let costUsd = opts.pricing ? 0 : undefined;
   const toolRecords: ToolRecord[] = saved?.toolRecords ?? [];
   /** How many records are from finished tool steps. A step that throws adds records whose results never reach `messages`; those aren't saved. */
   let answered = toolRecords.length;
@@ -101,7 +104,7 @@ export async function runAgent(opts: RunOptions): Promise<RunResult> {
     depth: opts.depth,
   });
   const finish = (status: RunStatus, answer: string, reason?: string) =>
-    finishRun(s, { status, answer, reason, steps: step, usage, toolRecords, hookCtx: hookCtx(), pricing: opts.pricing });
+    finishRun(s, { status, answer, reason, steps: step, usage, toolRecords, hookCtx: hookCtx(), costUsd });
   const save = () => store.saveState({ agent: opts.agent.name, task, messages, toolRecords: toolRecords.slice(0, answered), plan: planHolder.plan, verifyRetries });
 
   const overLimit = (reason: string) => {
@@ -122,7 +125,7 @@ export async function runAgent(opts: RunOptions): Promise<RunResult> {
 
     while (true) {
       // ---- Budgets ----
-      const over = overBudget(budgets, step, usage, s.started, opts.pricing);
+      const over = overBudget(budgets, step, usage, s.started, costUsd);
       if (over) return overLimit(over);
       if (opts.signal?.aborted) return aborted();
 
@@ -155,7 +158,7 @@ export async function runAgent(opts: RunOptions): Promise<RunResult> {
 
       // ---- Model call (with routing) ----
       // The hook and compaction take time, so check again: don't start a call that is already out of time.
-      const late = overBudget(budgets, step, usage, s.started, opts.pricing);
+      const late = overBudget(budgets, step, usage, s.started, costUsd);
       if (late || opts.signal?.aborted) {
         save();
         return late ? overLimit(late) : aborted();
@@ -177,6 +180,8 @@ export async function runAgent(opts: RunOptions): Promise<RunResult> {
       usage.inputTokens += res.usage.inputTokens;
       usage.outputTokens += res.usage.outputTokens;
       usage.cachedInputTokens = (usage.cachedInputTokens ?? 0) + (res.usage.cachedInputTokens ?? 0);
+      usage.cacheWriteInputTokens = (usage.cacheWriteInputTokens ?? 0) + (res.usage.cacheWriteInputTokens ?? 0);
+      if (opts.pricing) costUsd = (costUsd ?? 0) + callCost(res.usage, provider, opts.pricing);
       lastInputTokens = res.usage.inputTokens;
 
       const text = res.content
@@ -193,6 +198,7 @@ export async function runAgent(opts: RunOptions): Promise<RunResult> {
         inputTokens: res.usage.inputTokens,
         outputTokens: res.usage.outputTokens,
         cachedInputTokens: res.usage.cachedInputTokens,
+        cacheWriteInputTokens: res.usage.cacheWriteInputTokens,
         stopReason: res.stopReason,
         text: text.slice(0, 500) || undefined,
       });
@@ -284,13 +290,12 @@ async function sequential<T, R>(items: T[], fn: (t: T) => Promise<R>): Promise<R
 
 const maxTime = (b: Budgets) => `max time (${b.maxWallClockMs}ms)`;
 
-function overBudget(b: Budgets, step: number, u: Usage, started: number, pricing?: Pricing): string | undefined {
+function overBudget(b: Budgets, step: number, u: Usage, started: number, costUsd?: number): string | undefined {
   if (step >= b.maxSteps) return `max steps (${b.maxSteps})`;
   if (u.inputTokens >= b.maxInputTokens) return `max input tokens (${b.maxInputTokens})`;
   if (u.outputTokens >= b.maxOutputTokens) return `max output tokens (${b.maxOutputTokens})`;
   if (Date.now() - started >= b.maxWallClockMs) return maxTime(b);
-  const c = cost(u, pricing);
-  if (b.maxCostUsd !== undefined && c !== undefined && c >= b.maxCostUsd) return `max cost ($${b.maxCostUsd})`;
+  if (b.maxCostUsd !== undefined && costUsd !== undefined && costUsd >= b.maxCostUsd) return `max cost ($${b.maxCostUsd})`;
   return undefined;
 }
 

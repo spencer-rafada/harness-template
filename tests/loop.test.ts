@@ -17,6 +17,7 @@ import {
   type AgentConfig,
   type ModelProvider,
   type ToolResultPart,
+  type Usage,
 } from "../src/index.js";
 import { otelExporter } from "../src/observe/exporters.js";
 import exampleAgent from "../agents/example-stats/agent.js";
@@ -322,6 +323,85 @@ describe("time limit during a model call", () => {
   });
 });
 
+describe("cost", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  /** 1,000 uncached + 10,000 read + 2,000 written, 500 out: $0.007 on claude-haiku-4-5, $0.0155 with all input at its full price. */
+  const cachedCall: Usage = { inputTokens: 13_000, cachedInputTokens: 10_000, cacheWriteInputTokens: 2_000, outputTokens: 500 };
+  const haiku = { inputPerMTok: 1, outputPerMTok: 5 };
+
+  /** Calls `echo` until its `calls`-th call, which answers. */
+  const model = (over: Partial<ModelProvider> & { usage?: Usage; calls?: number } = {}): ModelProvider => {
+    const { usage = cachedCall, calls = 1, ...rest } = over;
+    let n = 0;
+    return {
+      id: "anthropic:claude-haiku-4-5",
+      pricedAs: "anthropic:claude-haiku-4-5",
+      complete: async () => {
+        n++;
+        return n >= calls
+          ? { content: [{ type: "text", text: "Done." }], stopReason: "end", usage }
+          : { content: [{ type: "tool_call", id: `c${n}`, name: "echo", input: { text: `${n}` } }], stopReason: "tool_use", usage };
+      },
+      ...rest,
+    };
+  };
+  const events = (file: string) => readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+
+  it("a budget that input at full price would reach doesn't stop a cached run", async () => {
+    // At full price the second call would bring it to $0.031.
+    const r = await runAgent({ provider: model({ calls: 3 }), agent: baseAgent(), task: "x", runsDir, pricing: haiku, budgets: { maxCostUsd: 0.025 } });
+    expect(r).toMatchObject({ status: "completed", steps: 3 });
+    expect(r.costUsd).toBeCloseTo(0.021, 10);
+    expect(events(r.traceFile).find((e) => e.type === "model_call")).toMatchObject({ cachedInputTokens: 10_000, cacheWriteInputTokens: 2_000 });
+    expect(r.usage).toEqual({ inputTokens: 39_000, cachedInputTokens: 30_000, cacheWriteInputTokens: 6_000, outputTokens: 1_500 });
+  });
+
+  it("the budget stops the run once the cached-price sum reaches it", async () => {
+    const r = await runAgent({ provider: model({ calls: 9 }), agent: baseAgent(), task: "x", runsDir, pricing: haiku, budgets: { maxCostUsd: 0.02 } });
+    expect(r).toMatchObject({ status: "budget_exceeded", steps: 3, reason: "max cost ($0.02)" });
+    expect(r.costUsd).toBeCloseTo(0.021, 10);
+  });
+
+  it("the higher price goes by each call's input, not the run's", async () => {
+    const key = "anthropic:claude-haiku-5-5";
+    const usage = { inputTokens: 60_000, outputTokens: 0 };
+    const r = await runAgent({ provider: model({ id: key, pricedAs: key, usage, calls: 2 }), agent: baseAgent(), task: "x", runsDir, pricing: haiku });
+    expect(r.usage.inputTokens).toBe(120_000);
+    expect(r.costUsd).toBeCloseTo(0.012, 10);
+  });
+
+  it("the planning model's call is priced as the planning model", async () => {
+    const plan = model({ id: "anthropic:claude-opus-5", pricedAs: "anthropic:claude-opus-5", calls: 9 });
+    const r = await runAgent({ provider: model(), routing: { plan }, agent: baseAgent(), task: "x", runsDir, pricing: haiku });
+    expect(r.steps).toBe(2);
+    expect(r.costUsd).toBeCloseTo(0.035 + 0.007, 10);
+  });
+
+  it("without prices in the settings there is no cost, no cap and no log line, even for a listed model", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const key = "openai:gpt-5.4-pro";
+    const r = await runAgent({ provider: model({ id: key, pricedAs: key, calls: 2 }), agent: baseAgent(), task: "x", runsDir, budgets: { maxCostUsd: 0.0001 } });
+    expect(r.status).toBe("completed");
+    expect(r).toHaveProperty("costUsd", undefined);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("a priced run with no finished call costs 0", async () => {
+    const r = await runAgent({ provider: model({ complete: () => Promise.reject(new Error("down")) }), agent: baseAgent(), task: "x", runsDir, pricing: haiku });
+    expect(r).toMatchObject({ status: "error", costUsd: 0 });
+  });
+
+  it("a model with no known cached price says so once across calls and runs", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    for (let run = 0; run < 2; run++) {
+      const r = await runAgent({ provider: model({ id: "custom:once", pricedAs: undefined, calls: 2 }), agent: baseAgent(), task: "x", runsDir, pricing: haiku });
+      expect(r.costUsd).toBeCloseTo(0.031, 10);
+    }
+    expect(warn.mock.calls.filter(([line]) => String(line).includes("custom:once"))).toHaveLength(1);
+  });
+});
+
 describe("trace readers and a cut-off call", () => {
   const cutOff = { type: "model_call", runId: "r1", step: 1, provider: "p", latencyMs: 50, cutOff: true };
 
@@ -337,11 +417,11 @@ describe("trace readers and a cut-off call", () => {
     const send = otelExporter({ tracer: tracer as never });
     send({ type: "run_start", runId: "r1", agent: "a", provider: "p" });
     send(cutOff);
-    send({ ...cutOff, cutOff: undefined, inputTokens: 7, outputTokens: 3, stopReason: "end" });
+    send({ ...cutOff, cutOff: undefined, inputTokens: 7, outputTokens: 3, cacheWriteInputTokens: 2, stopReason: "end" });
     const [, cut, whole] = spans.map((s) => s.attributes);
     expect(cut!["harness.cut_off"]).toBe(true);
     expect(Object.keys(cut!).filter((k) => k.startsWith("gen_ai.usage") || k.startsWith("gen_ai.response"))).toEqual([]);
-    expect(whole).toMatchObject({ "gen_ai.usage.input_tokens": 7, "gen_ai.usage.output_tokens": 3 });
+    expect(whole).toMatchObject({ "gen_ai.usage.input_tokens": 7, "gen_ai.usage.output_tokens": 3, "gen_ai.usage.cache_creation_input_tokens": 2 });
   });
 
   it("the console echo and the improve prompt say it was cut off", { timeout: 2_000 }, async () => {

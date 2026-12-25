@@ -54,6 +54,7 @@ export function otelExporter(opts: { tracer?: Tracer; serviceName?: string } = {
                   "gen_ai.usage.input_tokens": e.inputTokens ?? 0,
                   "gen_ai.usage.output_tokens": e.outputTokens ?? 0,
                   "gen_ai.usage.cache_read_input_tokens": e.cachedInputTokens ?? 0,
+                  "gen_ai.usage.cache_creation_input_tokens": e.cacheWriteInputTokens ?? 0,
                   "gen_ai.response.finish_reasons": [String(e.stopReason)],
                 }),
             "harness.step": e.step,
