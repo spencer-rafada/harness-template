@@ -22,7 +22,7 @@ const small: Usage = { inputTokens: 13_000, cachedInputTokens: 10_000, cacheWrit
 /** 100,000 uncached + 200,000 read + 3,000 written, 1,000 out. Above every threshold. */
 const large: Usage = { inputTokens: 303_000, cachedInputTokens: 200_000, cacheWriteInputTokens: 3_000, outputTokens: 1_000 };
 
-/** Dollars for `small` and for `large`, worked out by hand from the pages named in prices.ts. */
+/** Dollars for `small` and for `large`. Written out, so a wrong number in the table fails here. */
 const PUBLISHED: Array<[key: string, small: number, large: number]> = [
   ["anthropic:claude-fable-5-2", 0.05, 0.91],
   ["anthropic:claude-mythos-5-2", 0.05, 0.91],
