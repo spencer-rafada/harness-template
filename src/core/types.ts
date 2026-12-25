@@ -41,7 +41,10 @@ export interface CompletionRequest {
 export interface Usage {
   inputTokens: number;
   outputTokens: number;
+  /** Read from the cache. Part of inputTokens. */
   cachedInputTokens?: number;
+  /** Written to the cache. Part of inputTokens, and never also in cachedInputTokens. */
+  cacheWriteInputTokens?: number;
 }
 
 export interface CompletionResponse {
@@ -53,6 +56,8 @@ export interface CompletionResponse {
 export interface ModelProvider {
   /** e.g. "anthropic:claude-sonnet-5-5" — used in traces. */
   readonly id: string;
+  /** Which entry of the table in src/providers/prices.ts this model costs. Leave it out when none applies: the prices in the settings are used. */
+  readonly pricedAs?: string;
   complete(req: CompletionRequest): Promise<CompletionResponse>;
 }
 

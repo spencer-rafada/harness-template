@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { setDefaultOpenAIClient } from "@openai/agents";
 import { z } from "zod";
 import {
   MockProvider,
@@ -59,8 +60,8 @@ function fakeClaude(answers: string[]): { fn: ClaudeQueryFn; calls: any[] } {
       await harness.callTool("get_stat", { team: "Falcons" });
       await harness.callTool("send_report", { to: "coach@example.com" });
     }
-    yield { type: "assistant", message: { content: [{ type: "text", text: answers[i] }], usage: { input_tokens: 100, output_tokens: 20, cache_read_input_tokens: 50 }, stop_reason: "end_turn" } };
-    yield { type: "result", subtype: "success", result: answers[i], session_id: "sess-1", total_cost_usd: 0.01, usage: { input_tokens: 100, output_tokens: 20, cache_read_input_tokens: 50 } };
+    yield { type: "assistant", message: { content: [{ type: "text", text: answers[i] }], usage: { input_tokens: 100, output_tokens: 20, cache_read_input_tokens: 50, cache_creation_input_tokens: 10 }, stop_reason: "end_turn" } };
+    yield { type: "result", subtype: "success", result: answers[i], session_id: "sess-1", total_cost_usd: 0.01, usage: { input_tokens: 100, output_tokens: 20, cache_read_input_tokens: 50, cache_creation_input_tokens: 10 } };
   };
   return { fn, calls };
 }
@@ -84,7 +85,8 @@ describe("claude-agent-sdk runtime", () => {
     expect(calls[1].prompt).toContain("not in any tool result");
     expect(r.status).toBe("completed");
     expect(r.costUsd).toBeCloseTo(0.02);
-    expect(r.cacheHitRate).toBeCloseTo(50 / 150);
+    expect(r.usage).toEqual({ inputTokens: 320, cachedInputTokens: 100, cacheWriteInputTokens: 20, outputTokens: 40 });
+    expect(r.cacheHitRate).toBeCloseTo(50 / 160);
   });
 
   it("maps SDK budget errors to budget_exceeded", async () => {
@@ -147,6 +149,49 @@ describe("openai-agents runtime", () => {
     expect(r.status).toBe("completed");
     expect(r.usage.inputTokens).toBe(160);
     expect(r.cacheHitRate).toBeCloseTo(0.5);
+  });
+
+  describe("cost", () => {
+    afterEach(() => {
+      vi.unstubAllEnvs();
+      setDefaultOpenAIClient(undefined as never);
+    });
+
+    /** Two responses of 200,000 input tokens: each is under gpt-6-sol's 272,000 threshold, their sum is over it. */
+    const usage = { inputTokens: 200_000, outputTokens: 1000, inputTokensDetails: [{ cached_tokens: 150_000, cache_write_tokens: 20_000 }] };
+    const runFn: OpenAIRunFn = async () => ({ finalOutput: "Done.", history: [], rawResponses: [{ usage }, { usage }] });
+    const runWith = (model: unknown, pricing?: { inputPerMTok: number; outputPerMTok: number }) =>
+      openaiAgentsRuntime({ model, runFn }).run({ agent: agent({ sensors: [] }), task: "x", runsDir: tmp(), pricing });
+    const settings = { inputPerMTok: 1, outputPerMTok: 1 };
+    const published = 2 * (0.06 + 0.03 + 0.05 + 0.01);
+    const fromSettings = 0.402;
+
+    it("prices each response at the published prices, with cache writes in the usage and the trace", async () => {
+      vi.stubEnv("OPENAI_BASE_URL", "");
+      const r = await runWith("gpt-6-sol", settings);
+      expect(r.costUsd).toBeCloseTo(published, 10);
+      expect(r.usage).toEqual({ inputTokens: 400_000, cachedInputTokens: 300_000, cacheWriteInputTokens: 40_000, outputTokens: 2000 });
+      const call = readFileSync(r.traceFile, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).find((e) => e.type === "model_call");
+      expect(call).toMatchObject({ inputTokens: 200_000, cacheWriteInputTokens: 20_000 });
+    });
+
+    it("has no cost without prices in the settings, even for a listed model", async () => {
+      vi.stubEnv("OPENAI_BASE_URL", "");
+      expect((await runWith("gpt-6-sol")).costUsd).toBeUndefined();
+    });
+
+    it("uses the settings on another server, set by OPENAI_BASE_URL or by the SDK's default client", async () => {
+      vi.stubEnv("OPENAI_BASE_URL", "http://localhost/v1");
+      expect((await runWith("gpt-6-sol", settings)).costUsd).toBeCloseTo(fromSettings, 10);
+      vi.stubEnv("OPENAI_BASE_URL", "");
+      setDefaultOpenAIClient({ baseURL: "http://localhost/v1" } as never);
+      expect((await runWith("gpt-6-sol", settings)).costUsd).toBeCloseTo(fromSettings, 10);
+    });
+
+    it("uses the settings for a model instance: its name isn't known", async () => {
+      vi.stubEnv("OPENAI_BASE_URL", "");
+      expect((await runWith({ getResponse() {} }, settings)).costUsd).toBeCloseTo(fromSettings, 10);
+    });
   });
 });
 

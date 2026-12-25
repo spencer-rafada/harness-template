@@ -23,7 +23,6 @@ import { loadSkills, loadSkillTool } from "../context/skills.js";
 import { PLAN_REQUIRED_NOTE, updatePlanTool, type PlanHolder } from "../context/plan.js";
 import { createRunStore, offloadIfLarge, readArtifactTool, type RunStore } from "../state/run-store.js";
 import { createTracer, type Tracer } from "../observe/tracer.js";
-import type { Pricing } from "../providers/index.js";
 
 export interface RunSetup {
   agent: AgentConfig;
@@ -221,8 +220,7 @@ export async function finishRun(
     usage: Usage;
     toolRecords: ToolRecord[];
     hookCtx: HookContext;
-    pricing?: Pricing;
-    /** Runtimes that report their own cost (e.g. Claude Agent SDK). */
+    /** What the run's model calls cost. Undefined = not known. */
     costUsd?: number;
   },
 ): Promise<RunResult> {
@@ -240,7 +238,6 @@ export async function finishRun(
       s.tracer.emit({ type: "error", step: r.steps, message: reason });
     }
   }
-  const costUsd = r.costUsd ?? cost(r.usage, r.pricing);
   const result: RunResult = {
     runId: s.store.runId,
     status,
@@ -250,7 +247,7 @@ export async function finishRun(
     counts,
     steps: r.steps,
     usage: r.usage,
-    costUsd,
+    costUsd: r.costUsd,
     cacheHitRate: r.usage.inputTokens ? (r.usage.cachedInputTokens ?? 0) / r.usage.inputTokens : 0,
     toolRecords: r.toolRecords,
     plan: s.planHolder.plan,
@@ -264,7 +261,7 @@ export async function finishRun(
     inputTokens: r.usage.inputTokens,
     outputTokens: r.usage.outputTokens,
     cachedInputTokens: r.usage.cachedInputTokens ?? 0,
-    costUsd,
+    costUsd: r.costUsd,
     durationMs: result.durationMs,
   });
   s.store.writeResult(result);
@@ -289,11 +286,6 @@ function jsonCopy(output: unknown): unknown {
     `onFinish returned an output that can't be written as JSON (${problem}). Return plain data: objects, arrays, ` +
       `strings, numbers, booleans and null. Turn a BigInt into a string or number, a Map into an object and a Set into an array, and remove cycles, functions and symbols.`,
   );
-}
-
-export function cost(u: Usage, pricing?: Pricing): number | undefined {
-  if (!pricing) return undefined;
-  return (u.inputTokens * pricing.inputPerMTok + u.outputTokens * pricing.outputPerMTok) / 1_000_000;
 }
 
 function safe(fn: () => void) {

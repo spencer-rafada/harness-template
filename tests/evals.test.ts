@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MockProvider, countsMatchMarks, lintAgent, runEvals, type AgentConfig, type EvalCheck, type RunResult } from "../src/index.js";
+import { MockProvider, countsMatchMarks, lintAgent, runEvals, type AgentConfig, type EvalCheck, type ModelProvider, type RunResult } from "../src/index.js";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "harness-evals-"));
 
@@ -117,5 +117,42 @@ describe("custom eval checks", () => {
   it("the lint accepts a registered name", async () => {
     const { agent } = await evalCounts({ check: () => ({ pass: true }) });
     expect(lintAgent(agent).filter((i) => /eval/.test(i.message) && i.level === "error")).toEqual([]);
+  });
+});
+
+describe("cost in the eval report", () => {
+  it("is the run's own cost: the result, the trace's run_end, the trial and the total agree", async () => {
+    const dir = tmp();
+    const evalsFile = join(dir, "cases.json");
+    writeFileSync(evalsFile, JSON.stringify([{ id: "one", task: "x", checks: [{ type: "custom", name: "keep" }] }]));
+    let result: RunResult | undefined;
+    const agent: AgentConfig = {
+      name: "priced",
+      instructions: "Answer.",
+      tools: [],
+      sensors: [],
+      evalsFile,
+      evalChecks: {
+        keep: (ctx) => {
+          result = ctx.result;
+          return { pass: true };
+        },
+      },
+    };
+    const provider: ModelProvider = {
+      id: "anthropic:claude-haiku-4-5",
+      pricedAs: "anthropic:claude-haiku-4-5",
+      complete: async () => ({
+        content: [{ type: "text", text: "Done." }],
+        stopReason: "end",
+        usage: { inputTokens: 13_000, cachedInputTokens: 10_000, cacheWriteInputTokens: 2_000, outputTokens: 500 },
+      }),
+    };
+    const report = await runEvals({ agent, provider, pricing: { inputPerMTok: 1, outputPerMTok: 5 }, runsDir: dir, quiet: true });
+    const runEnd = readFileSync(result!.traceFile, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).find((e) => e.type === "run_end");
+    expect(result!.costUsd).toBeCloseTo(0.007, 10);
+    expect(runEnd.costUsd).toBe(result!.costUsd);
+    expect(report.cases[0]!.trials[0]!.costUsd).toBe(result!.costUsd);
+    expect(report.totals.costUsd).toBe(result!.costUsd);
   });
 });

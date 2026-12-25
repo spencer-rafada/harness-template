@@ -71,15 +71,38 @@ const result = await runtime.run({ agent, task });
   a 400 for a run's cap. See [Server settings](surfaces.md#server-settings).
 - **On the CLI and in evals,** there is no such check. Set both prices when an agent on `native` has a cap.
 - **`native` checks before each model call,** so a run can end above its cap by the cost of its last call.
-- **What `native` counts:** the tokens the provider reports for the run's own model calls, at the two
-  prices. A provider that reports no usage counts as 0, so the cap needs one that does. Compaction
-  summaries, sub-agent runs, `llmJudge` calls and calls cut off by the [time limit](#time-limit) or the
-  caller aren't counted.
-- **It is an estimate.** Every input token counts at the input price: a cached read may cost less than
-  that, and a cache write more. The planning model counts at the same prices as the main one.
+- **What `native` counts:** the tokens the provider reports for the run's own model calls. A provider
+  that reports no usage counts as 0, so the cap needs one that does. Compaction summaries, sub-agent
+  runs, `llmJudge` calls and calls cut off by the [time limit](#time-limit) or the caller aren't
+  counted.
+- **At which prices:** see [Prices](#prices).
 - **Sub-agents on `native`** run without prices, so a sub-agent's own `maxCostUsd` isn't applied.
 
 `costCapProblem` in `src/runtimes/index.ts` holds these rules.
+
+## Prices
+
+On `native` and `openai-agents`, a run has a cost only when `HARNESS_PRICE_INPUT_PER_MTOK` and
+`HARNESS_PRICE_OUTPUT_PER_MTOK` are both set. Each model call is then priced on its own, and the run's
+cost is their sum. The cost cap (on `native`), `result.costUsd`, the trace's `run_end` and the eval report
+use that sum. `claude-agent-sdk` reports the SDK's own cost instead.
+
+- **Models in the table** (`src/providers/prices.ts`) cost their published prices, read on 2026-12-25:
+  uncached input, cache reads, cache writes and output each have their own. A model that costs more
+  above an input size is priced by the size of each request. If your settings differ from the published
+  prices, the published ones are used, and the log says so once per model.
+- **Any other model** costs the two prices in the settings, with all its input at the input price. A
+  model in the table with no published cached price has all its input at its published input price. The
+  log says so once per model.
+- **`OPENAI_BASE_URL` on another server:** the table isn't used, even for a name that is in it. That
+  includes OpenAI's regional hosts.
+- **`ANTHROPIC_BASE_URL` on a gateway:** the table is still used. If your gateway charges other prices,
+  the cost doesn't show them.
+- **The planning model** is priced as its own model.
+- **A custom provider** sets `pricedAs` to an entry in the table to use its prices.
+- **Not included:** batch, priority and regional prices, and prices for a longer cache lifetime.
+
+When a price changes, update the table and the date in that file and here.
 
 ## Time limit
 
@@ -134,6 +157,8 @@ The harness a model was trained with is not always the best one for your task â€
 ## Adding a runtime
 
 Implement `AgentRuntime` (`src/runtimes/types.ts`): one `run()` that uses `setupRun`,
-`createToolExecutor`, `checkAnswer`, and `finishRun` from `src/runtimes/common.ts`, then register it
-in `src/runtimes/index.ts`. If it enforces `maxCostUsd`, say so in `costCapProblem` there; until then
-surfaces refuse a cost cap on it. Good candidates: Google ADK, Mastra, LangGraph, Vercel AI SDK agents.
+`createToolExecutor`, `checkAnswer`, and `finishRun` from `src/runtimes/common.ts`, then register it in
+`src/runtimes/index.ts`. Pass `finishRun` the run's `costUsd`: add up `callCost`
+(`src/providers/prices.ts`) for each model call, or use the cost your engine reports. If it enforces
+`maxCostUsd`, say so in `costCapProblem` there; until then surfaces refuse a cost cap on it. Good
+candidates: Google ADK, Mastra, LangGraph, Vercel AI SDK agents.

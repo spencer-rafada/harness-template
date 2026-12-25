@@ -140,7 +140,7 @@ Only the requester (or `DISCORD_APPROVER_ROLE`) can approve.
 | `HARNESS_RUNTIME` | `native` | Default runtime |
 | `HARNESS_ALLOWED_RUNTIMES` | the default | Runtimes a caller may choose |
 | `HARNESS_MAX_COST_PER_RUN_USD` | — | Cost limit per run (lowest value, below). Every allowed runtime must be able to enforce it (below) |
-| `HARNESS_PRICE_INPUT_PER_MTOK`, `HARNESS_PRICE_OUTPUT_PER_MTOK` | — | USD per million tokens. `native` and `openai-agents` need both to report `result.costUsd`; `native` also needs both for a cost cap |
+| `HARNESS_PRICE_INPUT_PER_MTOK`, `HARNESS_PRICE_OUTPUT_PER_MTOK` | — | USD per million tokens. `native` and `openai-agents` need both to report `result.costUsd`; `native` also needs both for a cost cap. They price models that aren't in the [published price table](runtimes.md#prices) |
 | `HARNESS_MAX_STEPS_PER_RUN` | — | Step limit per run (lowest value, below) |
 | `HARNESS_MAX_SECONDS_PER_RUN` | — | Time limit per run, in seconds (lowest value, below) |
 | `HARNESS_MAX_QUESTIONS_PER_WEEK` | — | Ceiling for `weeklyBudget.cap`. Startup fails if it isn't a whole number |
@@ -171,7 +171,7 @@ enforces it without prices. `openai-agents` doesn't enforce one.
   That covers `budgets.maxCostUsd` in the request and in the agent's own config.
 - With no cost cap, prices are optional.
 
-[Runtimes](runtimes.md#cost-cap) says what the cost includes.
+[Runtimes](runtimes.md#cost-cap) says what the cost includes, and [which prices](runtimes.md#prices) it uses.
 
 **Deleting old run folders:** with `HARNESS_KEEP_RUNS_DAYS` set, the HTTP server checks `.runs/` when it
 starts and every 24 hours after. It takes a whole number of 1 or more; anything else stops startup with
