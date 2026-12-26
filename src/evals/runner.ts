@@ -201,7 +201,7 @@ export async function runEvals(opts: {
   const dir = resolve(opts.runsDir ?? ".runs", "evals", opts.agent.name);
   mkdirSync(dir, { recursive: true });
   const previous = latestReport(dir, ablation);
-  writeFileSync(join(dir, `${report.createdAt.replace(/[:.]/g, "-")}.json`), JSON.stringify(report, null, 2));
+  saveReport(dir, report);
 
   const pct = (n: number) => `${(n * 100).toFixed(0)}%`;
   const tt = report.totals;
@@ -303,6 +303,18 @@ function describe(c: BuiltInCheck): string {
     case "no_tool_errors":
     case "judge":
       return c.type;
+  }
+}
+
+/** Two reports can finish in the same millisecond. Never overwrite one. "_" sorts after ".", so the later report stays the latest. */
+function saveReport(dir: string, report: EvalReport): void {
+  const name = report.createdAt.replace(/[:.]/g, "-");
+  for (let n = 0; ; n++) {
+    try {
+      return writeFileSync(join(dir, `${name}${n ? `_${String(n).padStart(4, "0")}` : ""}.json`), JSON.stringify(report, null, 2), { flag: "wx" });
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+    }
   }
 }
 
