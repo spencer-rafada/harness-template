@@ -207,8 +207,8 @@ export interface Hooks {
    */
   onFinish?(ctx: HookContext, answer: string, toolRecords: ToolRecord[]): Promise<FinishSignal | void> | FinishSignal | void;
   /**
-   * Called once, when a run reaches one of its limits, with the last text of the model ("" when it wrote
-   * none). Return an answer to give in place of none. It goes through beforeFinish and the sensors like any
+   * Called once, when a run reaches one of its limits. `lastText` is the model's last text, or on the SDK
+   * runtimes the last answer the checks saw; "" when there is none. Return an answer to give in place of none. It goes through beforeFinish and the sensors like any
    * other, once: when it passes, the run is completed, `reason` still names the limit, and onFinish runs.
    * Return nothing and the run ends as budget_exceeded. So does one whose answer fails or whose hook throws.
    */
@@ -275,7 +275,7 @@ export interface AgentConfig {
   instructions: string;
   /**
    * The text the model reads in place of the task, such as one field of a JSON task. Hooks, sensors, the
-   * trace and the saved state still get the task. Keep it free of side effects: a resumed run calls it again.
+   * trace and the saved state still get the task, and read_artifact opens only artifacts/. Keep it free of side effects: a resumed run calls it again.
    */
   modelTask?(task: string): string;
   tools: Tool[];
@@ -313,7 +313,7 @@ export type RunStatus =
 export interface RunResult {
   runId: string;
   status: RunStatus;
-  /** The model's text. onFinish doesn't change it. */
+  /** The model's text, or what onLimit gave at a limit. onFinish doesn't change it. */
   answer: string;
   /** From onFinish: the run's structured output, as plain JSON data. */
   output?: unknown;

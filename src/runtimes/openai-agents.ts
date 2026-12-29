@@ -148,7 +148,7 @@ export function openaiAgentsRuntime(opts: OpenAIAgentsOptions = {}): AgentRuntim
         clearTimeout(timer);
       }
 
-      return finishRun(s, { status, answer, reason, steps: step, usage, toolRecords, hookCtx: hookCtx(), costUsd });
+      return finishRun(s, { status, answer, reason, steps: step, usage, toolRecords, hookCtx: hookCtx(), costUsd, cancelled: o.signal?.aborted });
     },
   };
 }

@@ -61,7 +61,7 @@ export function setupRun(opts: {
   const skills = loadSkills(agent.skillsDir);
   const registry = new ToolRegistry([
     ...agent.tools,
-    readArtifactTool(store),
+    readArtifactTool(store, agent.modelTask !== undefined),
     ...(skills.length ? [loadSkillTool(skills)] : []),
     ...(planning !== "off" ? [updatePlanTool(planHolder, store.runDir)] : []),
   ]);
@@ -225,9 +225,11 @@ export async function finishRun(
     hookCtx: HookContext;
     /** What the run's model calls cost. Undefined = not known. */
     costUsd?: number;
+    /** The caller stopped the run, so it reached no limit of its own. */
+    cancelled?: boolean;
   },
 ): Promise<RunResult> {
-  const atLimit = r.status === "budget_exceeded" ? await answerAtLimit(s, r) : undefined;
+  const atLimit = r.status === "budget_exceeded" && !r.cancelled ? await answerAtLimit(s, r) : undefined;
   let status: RunStatus = atLimit === undefined ? r.status : "completed";
   let reason = r.reason;
   const answer = atLimit ?? r.answer;

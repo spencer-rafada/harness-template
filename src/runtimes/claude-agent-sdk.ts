@@ -204,7 +204,7 @@ export function claudeAgentSdkRuntime(opts: ClaudeAgentSdkOptions = {}): AgentRu
         clearTimeout(timer);
       }
 
-      return finishRun(s, { status, answer, reason, steps: step, usage, toolRecords, hookCtx: hookCtx(), costUsd });
+      return finishRun(s, { status, answer, reason, steps: step, usage, toolRecords, hookCtx: hookCtx(), costUsd, cancelled: o.signal?.aborted });
     },
   };
 }

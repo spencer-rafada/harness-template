@@ -52,7 +52,7 @@ const result = await runtime.run({ agent, task });
   tool records, and its `output` becomes the run's `output`. An output that can't be written as JSON
   fails the run. The hook has no time limit: `maxWallClockMs` doesn't stop it.
 - **`onLimit` hook:** also runs in `finishRun`, for a run that would end as `budget_exceeded`
-  (see [patterns](patterns.md)). Like `onFinish`, it has no time limit.
+  (see [patterns](patterns.md)), but not when the caller stopped it. Like `onFinish`, it has no time limit.
 - **Budgets:** `maxSteps` → SDK max turns; `maxCostUsd` → Claude's `maxBudgetUsd`
   (see [Cost cap](#cost-cap)); `maxWallClockMs` → the SDK's abort signal
   (see [Time limit](#time-limit)).

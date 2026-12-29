@@ -39,7 +39,7 @@ await pipeline({ provider, steps: [
 | Short hand-written instructions | `agents/*/instructions.md`, linted (`npm run lint:harness`) |
 | Progressive disclosure | Skills (`load_skill`) |
 | Startup context | `hooks.onStart` |
-| Choose the text the model reads | `modelTask(task)` returns the text the agent's model reads in place of the task, such as one field of a JSON task. Hooks, sensors, the trace and the saved state still get the task, so a sensor that calls a model (`llmJudge`) sends that model the whole task |
+| Choose the text the model reads | `modelTask(task)` returns the text the agent's model reads in place of the task, such as one field of a JSON task. Hooks, sensors, the trace and the saved state still get the task, so a sensor that calls a model (`llmJudge`) sends that model the whole task. `read_artifact` then opens only the run's `artifacts/` |
 | Plan + acceptance criteria | `update_plan` tool |
 | Clear tools with teaching errors | `defineTool` + registry |
 | Product-wide rules | `shared/index.ts` → `sharedInstructions` |

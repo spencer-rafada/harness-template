@@ -69,6 +69,32 @@ describe("modelTask", () => {
     }
   });
 
+  it("keeps the run's own files, which hold the task, from read_artifact", async () => {
+    const read = (path: string) => ({ toolCalls: [{ name: "read_artifact", input: { path } }] });
+    for (const path of ["state.json", "trace.jsonl", "artifacts/../state.json"]) {
+      const provider = new MockProvider([call("a"), read(path), { text: "done" }]);
+      const r = await runAgent({ provider, runsDir: tmp(), task: TASK, agent: agent({ modelTask: question }) });
+      expect(r.toolRecords[1]).toMatchObject({ isError: true });
+      expect(textOf(provider)).not.toContain("T-1234");
+    }
+    const big = new MockProvider((req, turn) => {
+      const saved = /artifacts\/[\w.-]+/.exec(JSON.stringify(req.messages))?.[0];
+      return turn === 0 ? call("x".repeat(9_000)) : turn === 1 ? read(saved!) : { text: "done" };
+    });
+    expect((await runAgent({ provider: big, runsDir: tmp(), task: TASK, agent: agent({ modelTask: question }) })).toolRecords[1]!.isError).toBe(false);
+    const plain = new MockProvider([call("a"), read("state.json"), { text: "done" }]);
+    expect((await runAgent({ provider: plain, runsDir: tmp(), task: TASK, agent: agent() })).toolRecords[1]!.isError).toBe(false);
+  });
+
+  it("adds its own text once when that opens with the task", async () => {
+    const runsDir = tmp();
+    const modelTask = (task: string) => `${task}\nBe brief.`;
+    const first = await runAgent({ provider: new MockProvider([call("a")]), runsDir, task: "x", agent: agent({ modelTask, budgets: { maxSteps: 1 } }) });
+    const provider = new MockProvider([{ text: "done" }]);
+    await runAgent({ provider, runsDir, resume: first.runId, agent: agent({ modelTask }) });
+    expect(textOf(provider).match(/Be brief/g)).toHaveLength(1);
+  });
+
   it("holds on the SDK runtimes", async () => {
     const prompts: unknown[] = [];
     const claude: ClaudeQueryFn = async function* (params) {
@@ -185,6 +211,17 @@ describe("onLimit", () => {
     await runAgent({ provider: { id: "mock:bad", complete: async () => { throw new Error("down"); } }, runsDir: tmp(), task: "x", agent: agent({ hooks }) });
     await runAgent({ provider: looping(), runsDir: tmp(), task: "x", agent: agent({ hooks }), signal: AbortSignal.abort() });
     expect(called).toBe(0);
+  });
+
+  it("isn't called when the caller stops an SDK run", async () => {
+    const hooks = { onLimit: () => "no" };
+    const stopped = async (): Promise<never> => { throw new Error("aborted"); };
+    const claude: ClaudeQueryFn = async function* () { await stopped(); };
+    for (const make of [() => claudeAgentSdkRuntime({ queryFn: claude }), () => openaiAgentsRuntime({ runFn: stopped })]) {
+      const caller = new AbortController();
+      const onStart = () => caller.abort();
+      expect((await make().run({ agent: agent({ hooks: { ...hooks, onStart } }), task: "x", runsDir: tmp(), signal: caller.signal })).status).toBe("budget_exceeded");
+    }
   });
 
   it("works on the SDK runtimes", async () => {

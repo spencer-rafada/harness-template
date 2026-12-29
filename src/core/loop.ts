@@ -278,9 +278,11 @@ async function callUntil(
 
 /** A saved first message can open with the task itself, from before the agent set `modelTask`. */
 function showModelTask(messages: Message[], task: string, shown: string) {
-  if (shown === task) return;
+  const is = (text: string, saved: string) => text === saved || text.startsWith(`${saved}\n`);
   for (const part of messages[0]?.content ?? []) {
-    if (part.type === "text" && (part.text === task || part.text.startsWith(`${task}\n`))) part.text = shown + part.text.slice(task.length);
+    // What the agent chose is there already. It can open with the task itself.
+    if (part.type === "text" && is(part.text, shown)) return;
+    if (part.type === "text" && is(part.text, task)) part.text = shown + part.text.slice(task.length);
   }
 }
 
