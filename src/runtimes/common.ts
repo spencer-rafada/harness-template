@@ -61,13 +61,16 @@ export function setupRun(opts: {
   const skills = loadSkills(agent.skillsDir);
   const registry = new ToolRegistry([
     ...agent.tools,
-    readArtifactTool(store),
+    readArtifactTool(store, agent.modelTask !== undefined),
     ...(skills.length ? [loadSkillTool(skills)] : []),
     ...(planning !== "off" ? [updatePlanTool(planHolder, store.runDir)] : []),
   ]);
   const system = buildSystemPrompt({ agentName: agent.name, instructions: agent.instructions, skills });
   return { agent, budgets, store, tracer, planning, planHolder, registry, system, started: Date.now() };
 }
+
+/** The text the model reads for this task. */
+export const taskForModel = (s: RunSetup, task: string): string => s.agent.modelTask?.(task) ?? task;
 
 /** Text added to the first message: onStart facts and the plan-first rule. */
 export async function startNotes(s: RunSetup, ctx: HookContext): Promise<string[]> {
@@ -222,14 +225,19 @@ export async function finishRun(
     hookCtx: HookContext;
     /** What the run's model calls cost. Undefined = not known. */
     costUsd?: number;
+    /** The caller stopped the run, so it reached no limit of its own. */
+    cancelled?: boolean;
   },
 ): Promise<RunResult> {
-  let { status, reason } = r;
+  const atLimit = r.status === "budget_exceeded" && !r.cancelled ? await answerAtLimit(s, r) : undefined;
+  let status: RunStatus = atLimit === undefined ? r.status : "completed";
+  let reason = r.reason;
+  const answer = atLimit ?? r.answer;
   let counts: boolean | undefined;
   let output: unknown;
   if (status === "completed") {
     try {
-      const signal = await s.agent.hooks?.onFinish?.(r.hookCtx, r.answer, r.toolRecords);
+      const signal = await s.agent.hooks?.onFinish?.(r.hookCtx, answer, r.toolRecords);
       output = jsonCopy(signal?.output);
       counts = signal?.counts;
     } catch (err) {
@@ -241,7 +249,7 @@ export async function finishRun(
   const result: RunResult = {
     runId: s.store.runId,
     status,
-    answer: r.answer,
+    answer,
     output,
     reason,
     counts,
@@ -266,6 +274,20 @@ export async function finishRun(
   });
   s.store.writeResult(result);
   return result;
+}
+
+/** What onLimit gives for a run that reached a limit, when it passes the checks. */
+async function answerAtLimit(s: RunSetup, r: Parameters<typeof finishRun>[1]): Promise<string | undefined> {
+  if (!s.agent.hooks?.onLimit) return undefined;
+  try {
+    const answer = await s.agent.hooks.onLimit(r.hookCtx, r.answer, r.toolRecords);
+    if (!answer?.trim()) return undefined;
+    const failures = await checkAnswer(s, { task: r.hookCtx.task, answer, toolRecords: r.toolRecords, step: r.steps, hookCtx: r.hookCtx });
+    return failures.length ? undefined : answer;
+  } catch (err) {
+    s.tracer.emit({ type: "error", step: r.steps, message: err instanceof Error ? err.message : String(err) });
+    return undefined;
+  }
 }
 
 /** The output as its JSON. Throws, saying how to fix it, when JSON can't hold it or would drop a function, Map or Set. */

@@ -20,6 +20,8 @@ import { defineTool } from "../tools/registry.js";
 export interface RunState {
   agent: string;
   task: string;
+  /** What the first message opens with, when the agent's `modelTask` chose another text than the task. */
+  modelTask?: string;
   messages: Message[];
   /** The calls of every finished tool step, kept even when `messages` is compacted. Missing in files saved before this field existed. */
   toolRecords?: ToolRecord[];
@@ -86,7 +88,9 @@ export function offloadIfLarge(store: RunStore, toolName: string, output: string
   ].join("");
 }
 
-export function readArtifactTool(store: RunStore) {
+/** `artifactsOnly`: not the run folder's own files, such as state.json, which hold the whole task. */
+export function readArtifactTool(store: RunStore, artifactsOnly = false) {
+  const root = artifactsOnly ? store.artifactsDir : store.runDir;
   return defineTool({
     name: "read_artifact",
     description: "Read part of a file saved in this run (for example an offloaded tool output or a transcript).",
@@ -98,7 +102,7 @@ export function readArtifactTool(store: RunStore) {
     readOnly: true,
     async run({ path, offset, limit }) {
       const full = resolve(store.runDir, path);
-      if (!full.startsWith(store.runDir + sep)) return { isError: true, output: "Path must be inside this run's folder." };
+      if (!full.startsWith(root + sep)) return { isError: true, output: `Path must be inside this run's ${artifactsOnly ? "artifacts/ " : ""}folder.` };
       if (!existsSync(full)) return { isError: true, output: `No file at ${path}.` };
       const text = readFileSync(full, "utf8");
       const slice = text.slice(offset, offset + limit);

@@ -33,7 +33,7 @@ import type {
   Usage,
 } from "./types.js";
 import { compactMessages } from "../context/compact.js";
-import { checkAnswer, createToolExecutor, feedbackMessage, finishRun, setupRun, startNotes } from "../runtimes/common.js";
+import { checkAnswer, createToolExecutor, feedbackMessage, finishRun, setupRun, startNotes, taskForModel } from "../runtimes/common.js";
 import type { Pricing } from "../providers/index.js";
 import { callCost } from "../providers/prices.js";
 
@@ -78,6 +78,8 @@ export async function runAgent(opts: RunOptions): Promise<RunResult> {
   const toolSpecs = registry.specs();
 
   let messages: Message[] = saved?.messages ?? [];
+  /** What the model reads of the task. */
+  let shown = saved?.modelTask ?? task;
   const usage: Usage = { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, cacheWriteInputTokens: 0 };
   /** The sum of each finished call's cost. Undefined without prices. */
   let costUsd = opts.pricing ? 0 : undefined;
@@ -104,8 +106,8 @@ export async function runAgent(opts: RunOptions): Promise<RunResult> {
     depth: opts.depth,
   });
   const finish = (status: RunStatus, answer: string, reason?: string) =>
-    finishRun(s, { status, answer, reason, steps: step, usage, toolRecords, hookCtx: hookCtx(), costUsd });
-  const save = () => store.saveState({ agent: opts.agent.name, task, messages, toolRecords: toolRecords.slice(0, answered), plan: planHolder.plan, verifyRetries });
+    finishRun(s, { status, answer, reason, steps: step, usage, toolRecords, hookCtx: hookCtx(), costUsd, cancelled: opts.signal?.aborted });
+  const save = () => store.saveState({ agent: opts.agent.name, task, ...(shown === task ? {} : { modelTask: shown }), messages, toolRecords: toolRecords.slice(0, answered), plan: planHolder.plan, verifyRetries });
 
   const overLimit = (reason: string) => {
     tracer.emit({ type: "budget_exceeded", step, reason });
@@ -118,8 +120,11 @@ export async function runAgent(opts: RunOptions): Promise<RunResult> {
   try {
     if (!saved) {
       const notes = await startNotes(s, hookCtx());
-      messages.push({ role: "user", content: [{ type: "text", text: task }, ...notes.map((text) => ({ type: "text" as const, text }))] });
+      shown = taskForModel(s, task);
+      messages.push({ role: "user", content: [{ type: "text", text: shown }, ...notes.map((text) => ({ type: "text" as const, text }))] });
     } else {
+      shown = taskForModel(s, task);
+      showModelTask(messages, saved.modelTask ?? task, shown);
       addNote(messages, "[Harness] This run was resumed. Check your plan and the work so far, then continue.");
     }
 
@@ -130,8 +135,8 @@ export async function runAgent(opts: RunOptions): Promise<RunResult> {
       if (opts.signal?.aborted) return aborted();
 
       // ---- Early warning: switch from exploring to verifying ----
-      if (!warned && budgets.warnAtFraction > 0) {
-        const reason = nearBudget(budgets, step, s.started);
+      if (!warned) {
+        const reason = nearBudget(budgets, step, s.started) ?? nearSpend(budgets, usage, costUsd);
         if (reason) {
           warned = true;
           tracer.emit({ type: "budget_warning", step, reason });
@@ -275,6 +280,12 @@ async function callUntil(
   }
 }
 
+/** The first message opens with what the model was shown of the task when it was saved. A resumed run shows it what the agent chooses now. */
+function showModelTask(messages: Message[], was: string, shown: string) {
+  const first = messages[0]?.content[0];
+  if (first?.type === "text" && first.text.startsWith(was)) first.text = shown + first.text.slice(was.length);
+}
+
 /** Notes go on the last user message (it is always a user message before a model call). */
 function addNote(messages: Message[], text: string) {
   const last = messages.at(-1);
@@ -301,8 +312,17 @@ function overBudget(b: Budgets, step: number, u: Usage, started: number, costUsd
 
 function nearBudget(b: Budgets, step: number, started: number): string | undefined {
   const f = b.warnAtFraction;
+  if (!(f > 0)) return undefined;
   if (step >= Math.floor(b.maxSteps * f) && step > 0) return `You have used ${step} of ${b.maxSteps} steps`;
   const elapsed = Date.now() - started;
   if (elapsed >= b.maxWallClockMs * f) return `You have used ${Math.round((elapsed / b.maxWallClockMs) * 100)}% of your time`;
   return undefined;
+}
+
+function nearSpend(b: Budgets, u: Usage, costUsd?: number): string | undefined {
+  const f = b.warnAtSpendFraction;
+  if (!(f > 0)) return undefined;
+  const used = (part: number, whole: number, of: string) => (part >= whole * f ? `You have used ${Math.round((part / whole) * 100)}% of your ${of}` : undefined);
+  const cost = b.maxCostUsd && costUsd !== undefined ? used(costUsd, b.maxCostUsd, "cost limit") : undefined;
+  return cost ?? (u.inputTokens > 0 ? used(u.inputTokens, b.maxInputTokens, "input tokens") : undefined);
 }

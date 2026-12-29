@@ -51,6 +51,8 @@ const result = await runtime.run({ agent, task });
 - **`onFinish` hook:** runs in `finishRun`, so it works the same on every runtime: it gets the run's
   tool records, and its `output` becomes the run's `output`. An output that can't be written as JSON
   fails the run. The hook has no time limit: `maxWallClockMs` doesn't stop it.
+- **`onLimit` hook:** also runs in `finishRun`, for a run that would end as `budget_exceeded`
+  (see [patterns](patterns.md)), but not when the caller stopped it. Like `onFinish`, it has no time limit.
 - **Budgets:** `maxSteps` → SDK max turns; `maxCostUsd` → Claude's `maxBudgetUsd`
   (see [Cost cap](#cost-cap)); `maxWallClockMs` → the SDK's abort signal
   (see [Time limit](#time-limit)).
@@ -122,6 +124,7 @@ When a price changes, update the table and the date in that file and here.
 - **The caller's own `signal`:** `native` stops a model call for it too, and the run ends with `error`
   and the reason `aborted`. Both SDK adapters pass it to the SDK as the same abort as the limit, so a
   run stopped that way ends with `budget_exceeded` and `max time`.
+- **An `onLimit` hook** can still answer a run that reached this limit, which then ends as `completed`.
 - **Custom providers** get the signal as `signal` on `CompletionRequest`. Pass it to the client so the
   request stops too: the run ends either way, but a request that ignores it keeps going.
 - **In the trace,** a `native` call stopped this way is a `model_call` with `cutOff: true` and no token
