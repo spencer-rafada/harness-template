@@ -73,7 +73,7 @@ curl -X POST ... -d '{"agent":"example-stats","task":"...","requestKey":"0b0e7c1
 - **What counts as the same body:** every field, `wait` included. The order of the fields doesn't matter.
 - **A start that was refused or failed frees its key,** so the same key can start a run later. A repeat that
   arrived while that start was going gets the same error.
-- **How long:** while the run is going, and 10 minutes after it ends. Each API key holds at most 1000 keys of
+- **How long:** while the run is going, and 10 minutes after it ends. Each API key holds at most 5000 keys of
   ended runs, plus one per run in progress. Past that, the key whose run ended first is forgotten early.
 - **A restart forgets every key.** The same request sent after it starts a new run.
   So does one that reaches another server process.

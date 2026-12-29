@@ -266,7 +266,7 @@ describe("POST /v1/runs with a requestKey", () => {
 describe("how many keys are held", () => {
   const start = (id: string) => ({ body: "b", run: Promise.resolve({ runId: id, ended: Promise.resolve() }) });
 
-  it("at most 1000 ended ones: the first to end goes first, and a key whose run is going stays", () => {
+  it("at most 5000 ended ones: the first to end goes first, and a key whose run is going stays", () => {
     const keys = new RequestKeys();
     keys.hold("going", start("going")); // the oldest of all
     keys.hold("ends-last", start("ends-last"));
@@ -275,7 +275,7 @@ describe("how many keys are held", () => {
       keys.end(`k${i}`);
     }
     keys.end("ends-last");
-    expect(MAX_ENDED_KEYS).toBe(1000);
+    expect(MAX_ENDED_KEYS).toBe(5000);
     expect(keys.size).toBe(MAX_ENDED_KEYS + 1);
     expect(keys.find("going")).toBeDefined();
     expect(keys.find("ends-last")).toBeDefined();
@@ -298,7 +298,7 @@ describe("how many keys are held", () => {
   it("over HTTP: past the maximum, the oldest ended key can start a run again and one still going can't", async () => {
     let finish = () => {};
     const gate = new Promise<void>((resolve) => (finish = resolve));
-    const t = setup({ manager: { keepRuns: 5000 }, http: { maxRequestsPerMinutePerKey: 5000 } });
+    const t = setup({ manager: { keepRuns: 10_000 }, http: { maxRequestsPerMinutePerKey: 10_000 } });
     t.run.mockImplementationOnce(async (o) => (await gate, answered(o.runId!)));
     const going = await t.post({ requestKey: "still-going-key-1" });
     const oldest = await t.post({ wait: true });

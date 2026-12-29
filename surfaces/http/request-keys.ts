@@ -3,12 +3,12 @@
  *
  * - A key is held from the moment its start begins, so two starts at the same moment share one run.
  * - A key whose run is still going is never forgotten.
- * - After the run ends, its key is kept for 10 minutes. At most 1000 ended keys are kept: past that, the
+ * - After the run ends, its key is kept for 10 minutes. At most 5000 ended keys are kept: past that, the
  *   one that ended first goes early.
  * - Keys are in memory only. A restart forgets them.
  */
 export const KEEP_ENDED_KEY_MS = 10 * 60_000;
-export const MAX_ENDED_KEYS = 1000;
+export const MAX_ENDED_KEYS = 5000;
 
 export interface StartedRun {
   runId: string;
