@@ -43,7 +43,7 @@ curl -X POST ... -d '{"approved":true}' localhost:8787/v1/runs/<runId>/approvals
 | Endpoint | What it does |
 |---|---|
 | `GET /v1/agents` | List agents and their descriptions |
-| `POST /v1/runs` | Start a run: `{agent, task, runtime?, wait?, budgets?, weeklyBudget?}` |
+| `POST /v1/runs` | Start a run: `{agent, task, runtime?, wait?, budgets?, weeklyBudget?, requestKey?}` |
 | `GET /v1/runs/:runId` | Status, pending approvals, result |
 | `GET /v1/runs/:runId/events` | Live events (Server-Sent Events) |
 | `POST /v1/runs/:runId/approvals/:approvalId` | `{approved, note?}` |
@@ -54,6 +54,37 @@ callers only see their own runs, and cost, step and time limits: a request can l
 or the server sets, but not raise them ([lowest value](#server-settings)).
 The API names each caller by a SHA-256 hash of its full API key, so run records don't hold the key.
 The app is Hono, so it also runs on Bun, Deno, Cloudflare Workers, or inside a Next.js route.
+
+### Sending a start again
+
+If the reply to `POST /v1/runs` is lost, the client can't tell whether the run started. Send a `requestKey`
+with every start, and the same request can be sent again without starting a second run:
+
+```bash
+curl -X POST ... -d '{"agent":"example-stats","task":"...","requestKey":"0b0e7c1e-5a55-4f43-9d0b-2f1f4a3c9d10"}' localhost:8787/v1/runs
+```
+
+- **The key:** 16 to 128 characters: letters A to Z, digits, `-` and `_`. A UUID fits. Anything else gets a 400.
+  Make a new one for each new request. Keys belong to the API key that sent them.
+- **Same key, same body:** the answer has the first run's `runId`, also while that run is still starting and
+  after it ended. `status` is the run's status now. With `wait`, it is that run's result. The repeat takes no
+  place in the weekly budget or among the runs in progress, but it counts toward requests per minute.
+- **A run that ended in an error is still that run.** To try again, send a new key.
+- **What counts as the same body:** every field, `wait` included. The order of the fields doesn't matter.
+- **A start that was refused or failed frees its key,** so the same key can start a run later. A repeat that
+  arrived while that start was going gets the same error.
+- **How long:** while the run is going, and 10 minutes after it ends. Each API key holds at most 1000 keys of
+  ended runs, plus one per run in progress. Past that, the key whose run ended first is forgotten early.
+- **A restart forgets every key.** The same request sent after it starts a new run.
+  So does one that reaches another server process.
+
+| Status | `code` | Meaning |
+|---|---|---|
+| 409 | `request_key_reused` | The key was used with a different body. Nothing started |
+| 410 | `run_not_kept` | The key's run ended and the server no longer has its result. Nothing started. The body has its `runId` |
+
+A 429 without a `code` can also answer a repeat, when the client is over its requests per minute. It doesn't
+say whether the first request started a run: wait, then send the same request again.
 
 ### Structured output
 
