@@ -206,6 +206,13 @@ export interface Hooks {
    * own: until it returns, the run stays open and keeps its place in a weekly budget.
    */
   onFinish?(ctx: HookContext, answer: string, toolRecords: ToolRecord[]): Promise<FinishSignal | void> | FinishSignal | void;
+  /**
+   * Called once, when a run reaches one of its limits, with the last text of the model ("" when it wrote
+   * none). Return an answer to give in place of none. It goes through beforeFinish and the sensors like any
+   * other, once: when it passes, the run is completed, `reason` still names the limit, and onFinish runs.
+   * Return nothing and the run ends as budget_exceeded. So does one whose answer fails or whose hook throws.
+   */
+  onLimit?(ctx: HookContext, lastText: string, toolRecords: ToolRecord[]): Promise<string | void> | string | void;
   /** Every trace event, for live UIs or external logging. */
   onEvent?(event: Record<string, unknown>): void;
 }
@@ -233,6 +240,8 @@ export interface Budgets {
   toolTimeoutMs: number;
   /** At this fraction of steps or time, tell the agent to wrap up and verify. 0 disables. */
   warnAtFraction: number;
+  /** The same warning, at this fraction of `maxCostUsd` or `maxInputTokens`. Native runtime only. Default 0: off. */
+  warnAtSpendFraction: number;
   /** When one request's input passes this many tokens, older turns are compacted. 0 disables. */
   compactAtInputTokens: number;
   /** How many recent messages to keep verbatim when compacting. */
@@ -251,6 +260,7 @@ export const DEFAULT_BUDGETS: Budgets = {
   maxTokensPerResponse: 4_096,
   toolTimeoutMs: 60_000,
   warnAtFraction: 0.75,
+  warnAtSpendFraction: 0,
   compactAtInputTokens: 120_000,
   compactKeepRecent: 6,
 };
@@ -263,6 +273,11 @@ export interface AgentConfig {
   description?: string;
   /** Short, hand-written instructions. Every line should trace back to a real failure. */
   instructions: string;
+  /**
+   * The text the model reads in place of the task, such as one field of a JSON task. Hooks, sensors, the
+   * trace and the saved state still get the task. Keep it free of side effects: a resumed run calls it again.
+   */
+  modelTask?(task: string): string;
   tools: Tool[];
   sensors: Sensor[];
   /** Folder with skills/<name>/SKILL.md. Loaded on demand (progressive disclosure). */

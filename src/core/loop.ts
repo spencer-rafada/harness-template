@@ -33,7 +33,7 @@ import type {
   Usage,
 } from "./types.js";
 import { compactMessages } from "../context/compact.js";
-import { checkAnswer, createToolExecutor, feedbackMessage, finishRun, setupRun, startNotes } from "../runtimes/common.js";
+import { checkAnswer, createToolExecutor, feedbackMessage, finishRun, setupRun, startNotes, taskForModel } from "../runtimes/common.js";
 import type { Pricing } from "../providers/index.js";
 import { callCost } from "../providers/prices.js";
 
@@ -118,8 +118,9 @@ export async function runAgent(opts: RunOptions): Promise<RunResult> {
   try {
     if (!saved) {
       const notes = await startNotes(s, hookCtx());
-      messages.push({ role: "user", content: [{ type: "text", text: task }, ...notes.map((text) => ({ type: "text" as const, text }))] });
+      messages.push({ role: "user", content: [{ type: "text", text: taskForModel(s, task) }, ...notes.map((text) => ({ type: "text" as const, text }))] });
     } else {
+      showModelTask(messages, task, taskForModel(s, task));
       addNote(messages, "[Harness] This run was resumed. Check your plan and the work so far, then continue.");
     }
 
@@ -130,8 +131,8 @@ export async function runAgent(opts: RunOptions): Promise<RunResult> {
       if (opts.signal?.aborted) return aborted();
 
       // ---- Early warning: switch from exploring to verifying ----
-      if (!warned && budgets.warnAtFraction > 0) {
-        const reason = nearBudget(budgets, step, s.started);
+      if (!warned) {
+        const reason = nearBudget(budgets, step, s.started) ?? nearSpend(budgets, usage, costUsd);
         if (reason) {
           warned = true;
           tracer.emit({ type: "budget_warning", step, reason });
@@ -275,6 +276,14 @@ async function callUntil(
   }
 }
 
+/** A saved first message can open with the task itself, from before the agent set `modelTask`. */
+function showModelTask(messages: Message[], task: string, shown: string) {
+  if (shown === task) return;
+  for (const part of messages[0]?.content ?? []) {
+    if (part.type === "text" && (part.text === task || part.text.startsWith(`${task}\n`))) part.text = shown + part.text.slice(task.length);
+  }
+}
+
 /** Notes go on the last user message (it is always a user message before a model call). */
 function addNote(messages: Message[], text: string) {
   const last = messages.at(-1);
@@ -301,8 +310,17 @@ function overBudget(b: Budgets, step: number, u: Usage, started: number, costUsd
 
 function nearBudget(b: Budgets, step: number, started: number): string | undefined {
   const f = b.warnAtFraction;
+  if (!(f > 0)) return undefined;
   if (step >= Math.floor(b.maxSteps * f) && step > 0) return `You have used ${step} of ${b.maxSteps} steps`;
   const elapsed = Date.now() - started;
   if (elapsed >= b.maxWallClockMs * f) return `You have used ${Math.round((elapsed / b.maxWallClockMs) * 100)}% of your time`;
   return undefined;
+}
+
+function nearSpend(b: Budgets, u: Usage, costUsd?: number): string | undefined {
+  const f = b.warnAtSpendFraction;
+  if (!(f > 0)) return undefined;
+  const used = (part: number, whole: number, of: string) => (part >= whole * f ? `You have used ${Math.round((part / whole) * 100)}% of your ${of}` : undefined);
+  const cost = b.maxCostUsd && costUsd !== undefined ? used(costUsd, b.maxCostUsd, "cost limit") : undefined;
+  return cost ?? (u.inputTokens > 0 ? used(u.inputTokens, b.maxInputTokens, "input tokens") : undefined);
 }

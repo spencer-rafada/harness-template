@@ -9,8 +9,8 @@ Each finding from the sources (docs/sources.md) checked against this template.
 | Hard caps: steps, tokens, time, cost | Stripe, LangChain | ✅ | `Budgets`, `loop.ts` |
 | Retry cap after failed checks | Stripe | ✅ | `maxVerifyRetries` |
 | Loop detection (same input, same tool) | LangChain | ✅ | `loopThreshold`, `maxCallsPerTool` |
-| Time/step budget warnings | LangChain | ✅ | `warnAtFraction` |
-| Lifecycle hooks / middleware | LangChain, HumanLayer | ✅ | `hooks` (onStart, beforeModel, afterTool, beforeFinish, onFinish, onEvent) |
+| Time/step/spend budget warnings | LangChain | ✅ | `warnAtFraction`, `warnAtSpendFraction` |
+| Lifecycle hooks / middleware | LangChain, HumanLayer | ✅ | `hooks` (onStart, beforeModel, afterTool, beforeFinish, onFinish, onLimit, onEvent) |
 | Startup context injection | LangChain | ✅ | `hooks.onStart` |
 | Tool timeouts | general | ✅ | `toolTimeoutMs`, `tool.timeoutMs` |
 | Provider retries with backoff | general | ✅ | `HARNESS_MAX_RETRIES` |

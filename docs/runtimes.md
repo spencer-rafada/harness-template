@@ -51,6 +51,8 @@ const result = await runtime.run({ agent, task });
 - **`onFinish` hook:** runs in `finishRun`, so it works the same on every runtime: it gets the run's
   tool records, and its `output` becomes the run's `output`. An output that can't be written as JSON
   fails the run. The hook has no time limit: `maxWallClockMs` doesn't stop it.
+- **`onLimit` hook:** also runs in `finishRun`, for a run that would end as `budget_exceeded`
+  (see [patterns](patterns.md)). Like `onFinish`, it has no time limit.
 - **Budgets:** `maxSteps` → SDK max turns; `maxCostUsd` → Claude's `maxBudgetUsd`
   (see [Cost cap](#cost-cap)); `maxWallClockMs` → the SDK's abort signal
   (see [Time limit](#time-limit)).

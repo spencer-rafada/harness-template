@@ -15,7 +15,7 @@ import { randomUUID } from "node:crypto";
 import { createSdkMcpServer, LEGACY_TOOL_NAME_ALIASES, query, tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import type { HookContext, RunStatus, ToolRecord, Usage } from "../core/types.js";
-import { checkAnswer, createToolExecutor, feedbackMessage, finishRun, setupRun, startNotes } from "./common.js";
+import { checkAnswer, createToolExecutor, feedbackMessage, finishRun, setupRun, startNotes, taskForModel } from "./common.js";
 import type { AgentRuntime, HarnessToolBridge } from "./types.js";
 
 const SERVER = "harness";
@@ -90,7 +90,7 @@ export function claudeAgentSdkRuntime(opts: ClaudeAgentSdkOptions = {}): AgentRu
       let reason: string | undefined;
       let sessionId: string | undefined;
       let verifyRetries = 0;
-      let prompt = [task, ...(await startNotes(s, hookCtx()))].join("\n\n");
+      let prompt = [taskForModel(s, task), ...(await startNotes(s, hookCtx()))].join("\n\n");
 
       try {
         while (true) {

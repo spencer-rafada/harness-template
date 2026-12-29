@@ -79,9 +79,9 @@ curl ... 'localhost:8787/v1/weekly-budget?key=team-42&cap=20&timeZone=America/Ne
 
 - **Week:** starts Monday 00:00 in `timeZone`. `week` is that Monday's date. A run belongs to the
   week it started in, even if it finishes after Monday 00:00.
-- **What counts:** a run that completes with an answer that isn't blank. An error, a per-run budget,
-  failed checks, or an `onFinish` hook that returns `{ counts: false }` doesn't count. Only `answer`
-  is checked for blank: if `output` ends up empty, return `counts: false` from the hook.
+- **What counts:** a run that completes with an answer that isn't blank, one from an `onLimit` hook
+  included. An error, a per-run budget, failed checks, or an `onFinish` hook that returns
+  `{ counts: false }` doesn't count. Only `answer` is checked for blank: if `output` ends up empty, return `counts: false` from the hook.
 - **Cap:** the lower of the request's `cap` and `HARNESS_MAX_QUESTIONS_PER_WEEK`.
 - **Result:** once the run ends, `result.weeklyBudget` has the same four fields. It is missing if
   the count couldn't be saved or read; the run's events then say so, and the server's stderr has

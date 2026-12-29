@@ -12,7 +12,7 @@ import { randomUUID } from "node:crypto";
 import { Agent, MaxTurnsExceededError, getDefaultOpenAIClient, run, tool } from "@openai/agents";
 import type { HookContext, RunStatus, ToolRecord, Usage } from "../core/types.js";
 import { callCost, openaiPricedAs } from "../providers/prices.js";
-import { checkAnswer, createToolExecutor, feedbackMessage, finishRun, setupRun, startNotes } from "./common.js";
+import { checkAnswer, createToolExecutor, feedbackMessage, finishRun, setupRun, startNotes, taskForModel } from "./common.js";
 import type { AgentRuntime, HarnessToolBridge } from "./types.js";
 
 /** Swap in a fake for tests. Mirrors the SDK's run(agent, input, options). */
@@ -83,7 +83,7 @@ export function openaiAgentsRuntime(opts: OpenAIAgentsOptions = {}): AgentRuntim
       let answer = "";
       let reason: string | undefined;
       let verifyRetries = 0;
-      let input: any = [task, ...(await startNotes(s, hookCtx()))].join("\n\n");
+      let input: any = [taskForModel(s, task), ...(await startNotes(s, hookCtx()))].join("\n\n");
 
       try {
         while (true) {

@@ -39,6 +39,7 @@ await pipeline({ provider, steps: [
 | Short hand-written instructions | `agents/*/instructions.md`, linted (`npm run lint:harness`) |
 | Progressive disclosure | Skills (`load_skill`) |
 | Startup context | `hooks.onStart` |
+| Choose the text the model reads | `modelTask(task)` returns the text the agent's model reads in place of the task, such as one field of a JSON task. Hooks, sensors, the trace and the saved state still get the task, so a sensor that calls a model (`llmJudge`) sends that model the whole task |
 | Plan + acceptance criteria | `update_plan` tool |
 | Clear tools with teaching errors | `defineTool` + registry |
 | Product-wide rules | `shared/index.ts` → `sharedInstructions` |
@@ -54,7 +55,8 @@ await pipeline({ provider, steps: [
 | Code on the finished answer | `hooks.onFinish(ctx, answer, toolRecords)`: runs once, after the checks pass. Return `{ output }` to give the run a structured result ([over HTTP](surfaces.md#structured-output) too), and `{ counts: false }` when the run shouldn't use up a question in a [weekly budget](surfaces.md#a-question-budget-per-team-per-week); a throw fails the run with its message |
 | Counts checked against a person's marks | `countsMatchMarks({ file, counts })` in `evalChecks`, named by an eval case |
 | Loop detection | same input (`loopThreshold`) and same tool (`maxCallsPerTool`) |
-| Budget warnings | `warnAtFraction` |
+| Budget warnings | `warnAtFraction` for steps and time; `warnAtSpendFraction` for cost and input tokens (`native` only, off by default). A run gets one warning |
+| An answer at a limit | `hooks.onLimit(ctx, lastText, toolRecords)`: runs when a run reaches a limit. Return an answer built from what the run has. It goes through `beforeFinish` and the sensors like any other, with no retry; when it passes, the run is `completed`, `reason` still names the limit, and `onFinish` runs. Without the hook, an answer or a pass, the run ends as `budget_exceeded` |
 | Keep errors in context | Tool errors stay in history; never retried silently |
 | Human approval | `askFor(...)` policy + `Approver` |
 
