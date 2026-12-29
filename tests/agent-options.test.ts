@@ -224,6 +224,15 @@ describe("onLimit", () => {
     expect(called).toBe(0);
   });
 
+  it("isn't called when the caller stops a run in its last allowed step", async () => {
+    let called = 0;
+    const caller = new AbortController();
+    const stop = defineTool({ name: "echo", description: "Stops the run", input: z.object({ text: z.string() }), readOnly: true, run: async () => (caller.abort(), "ok") });
+    const r = await runAgent({ provider: looping(), runsDir: tmp(), task: "x", agent: agent({ tools: [stop], budgets: { maxSteps: 1 }, hooks: { onLimit: () => (called++, "no") } }), signal: caller.signal });
+    expect(r).toMatchObject({ status: "budget_exceeded", steps: 1 });
+    expect(called).toBe(0);
+  });
+
   it("isn't called when the caller stops an SDK run", async () => {
     const hooks = { onLimit: () => "no" };
     const stopped = async (): Promise<never> => { throw new Error("aborted"); };

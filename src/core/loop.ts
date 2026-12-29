@@ -106,7 +106,7 @@ export async function runAgent(opts: RunOptions): Promise<RunResult> {
     depth: opts.depth,
   });
   const finish = (status: RunStatus, answer: string, reason?: string) =>
-    finishRun(s, { status, answer, reason, steps: step, usage, toolRecords, hookCtx: hookCtx(), costUsd });
+    finishRun(s, { status, answer, reason, steps: step, usage, toolRecords, hookCtx: hookCtx(), costUsd, cancelled: opts.signal?.aborted });
   const save = () => store.saveState({ agent: opts.agent.name, task, ...(shown === task ? {} : { modelTask: shown }), messages, toolRecords: toolRecords.slice(0, answered), plan: planHolder.plan, verifyRetries });
 
   const overLimit = (reason: string) => {
