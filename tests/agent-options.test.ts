@@ -78,7 +78,7 @@ describe("modelTask", () => {
       expect(textOf(provider)).not.toContain("T-1234");
     }
     const big = new MockProvider((req, turn) => {
-      const saved = /artifacts\/[\w.-]+/.exec(JSON.stringify(req.messages))?.[0];
+      const saved = /artifacts\/[\w-]+\.txt/.exec(JSON.stringify(req.messages))?.[0];
       return turn === 0 ? call("x".repeat(9_000)) : turn === 1 ? read(saved!) : { text: "done" };
     });
     expect((await runAgent({ provider: big, runsDir: tmp(), task: TASK, agent: agent({ modelTask: question }) })).toolRecords[1]!.isError).toBe(false);
