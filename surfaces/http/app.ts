@@ -3,9 +3,10 @@
  *
  *   GET  /health
  *   GET  /v1/agents                                  list agents
- *   POST /v1/runs        {agent, task, runtime?, wait?, budgets?, weeklyBudget?}
+ *   POST /v1/runs        {agent, task, runtime?, wait?, budgets?, weeklyBudget?, requestKey?}
  *        wait=true  → 200 with the result (short tasks)
  *        wait=false → 202 {runId, links} (default; use events/status)
+ *        requestKey → the same key and body sent again get the run they already started
  *   GET  /v1/runs/:runId                             status, pending approvals, result
  *   GET  /v1/runs/:runId/events                      live events (Server-Sent Events)
  *   POST /v1/runs/:runId/approvals/:approvalId       {approved, note?}
@@ -21,6 +22,7 @@ import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import { WeeklyBudget } from "../../src/state/weekly-budget.js";
 import { HttpishError, type RunManager } from "../core/run-manager.js";
+import { RequestKeys, type StartedRun } from "./request-keys.js";
 
 export interface HttpOptions {
   /** Allowed API keys. Empty = no auth (only allowed when allowNoAuth is true). */
@@ -30,6 +32,8 @@ export interface HttpOptions {
   maxRequestsPerMinutePerKey?: number;
   maxTaskChars?: number;
 }
+
+const REQUEST_KEY_RULE = "requestKey must be 16 to 128 characters: letters A to Z, digits, - and _.";
 
 const StartRun = z.object({
   agent: z.string().min(1),
@@ -44,6 +48,7 @@ const StartRun = z.object({
     })
     .optional(),
   weeklyBudget: WeeklyBudget.optional(),
+  requestKey: z.string().regex(/^[A-Za-z0-9_-]{16,128}$/, REQUEST_KEY_RULE).optional(),
 });
 
 /** The same three values as query strings. */
@@ -57,6 +62,8 @@ export function createHttpApp(manager: RunManager, opts: HttpOptions) {
   const app = new Hono<Env>();
   const active = new Map<string, number>();
   const hits = new Map<string, number[]>();
+  /** Per caller, so a key never finds another caller's run. */
+  const requestKeys = new Map<string, RequestKeys>();
   const maxTask = opts.maxTaskChars ?? 20_000;
 
   /**
@@ -72,6 +79,24 @@ export function createHttpApp(manager: RunManager, opts: HttpOptions) {
       if (rest) active.set(caller, rest);
       else active.delete(caller);
     };
+  };
+
+  /** Starts a run in a place already held. Gives the place back when the start fails or the run ends. */
+  const startRun = async (caller: string, body: z.infer<typeof StartRun>, keys: RequestKeys, release: () => void): Promise<StartedRun> => {
+    const { requestKey, wait, ...request } = body;
+    const { runId, done } = await manager.start({ ...request, user: caller }).catch((err) => {
+      if (requestKey) keys.free(requestKey);
+      release();
+      throw err;
+    });
+    const ended = done
+      .finally(() => {
+        if (requestKey) keys.end(requestKey);
+        release();
+      })
+      .then(() => {});
+    ended.catch(() => {}); // whoever waits for the run gets the error
+    return { runId, ended };
   };
 
   app.get("/health", (c) => c.json({ ok: true }));
@@ -99,29 +124,39 @@ export function createHttpApp(manager: RunManager, opts: HttpOptions) {
 
   app.post("/v1/runs", async (c) => {
     const parsed = StartRun.safeParse(await c.req.json().catch(() => ({})));
-    if (!parsed.success) return c.json({ error: "Invalid body", issues: parsed.error.issues }, 400);
+    if (!parsed.success) return c.json({ error: badRequestKey(parsed.error) ?? "Invalid body", issues: parsed.error.issues }, 400);
     const body = parsed.data;
     if (body.task.length > maxTask) return c.json({ error: `Task is longer than ${maxTask} characters` }, 413);
 
     const caller = c.get("caller");
-    const release = holdPlace(caller);
-    if (!release) return c.json({ error: "Too many runs in progress for this key. Wait for one to finish." }, 429);
+    const { requestKey } = body;
+    const keys = requestKeys.get(caller) ?? new RequestKeys();
+    requestKeys.set(caller, keys);
+    // Made from the parsed body, so the order of the fields doesn't matter.
+    const fingerprint = createHash("sha256").update(JSON.stringify(body)).digest("hex");
+
+    // No `await` between here and `keys.hold`, so two requests with one key can't both start a run.
+    const known = requestKey ? keys.find(requestKey) : undefined;
+    if (known && known.body !== fingerprint) {
+      return c.json({ error: "This requestKey was already used with a different body. Send a new key with a new request.", code: "request_key_reused" }, 409);
+    }
+    let run = known?.run;
+    if (!run) {
+      const release = holdPlace(caller);
+      if (!release) return c.json({ error: "Too many runs in progress for this key. Wait for one to finish." }, 429);
+      run = startRun(caller, body, keys, release);
+      if (requestKey) keys.hold(requestKey, { body: fingerprint, run });
+    }
 
     try {
-      const { runId, done } = await manager
-        .start({ agent: body.agent, task: body.task, runtime: body.runtime, user: caller, budgets: body.budgets, weeklyBudget: body.weeklyBudget })
-        .catch((err) => {
-          release();
-          throw err;
-        });
-      done.then(release, release);
-
-      if (body.wait) {
-        await done;
-        return c.json(publicResult(runId, manager), 200);
-      }
+      const { runId, ended } = await run;
+      if (body.wait) await ended;
+      const record = manager.get(runId);
+      // The manager keeps a limited number of ended runs, so a repeat can come after its run is dropped.
+      if (!record) return c.json({ error: "The run this requestKey started has ended, and its result is no longer kept.", code: "run_not_kept", runId }, 410);
+      if (body.wait) return c.json(publicResult(runId, manager), 200);
       return c.json(
-        { runId, status: "running", links: { self: `/v1/runs/${runId}`, events: `/v1/runs/${runId}/events` } },
+        { runId, status: known ? record.status : "running", links: { self: `/v1/runs/${runId}`, events: `/v1/runs/${runId}/events` } },
         202,
       );
     } catch (err) {
@@ -204,6 +239,11 @@ function publicResult(runId: string, manager: RunManager) {
       weeklyBudget: r.weeklyBudget,
     },
   };
+}
+
+/** Says what a request key looks like when the key is what's wrong. */
+function badRequestKey(error: z.ZodError): string | undefined {
+  return error.issues.some((i) => i.path[0] === "requestKey") ? `Invalid body. ${REQUEST_KEY_RULE}` : undefined;
 }
 
 function errorResponse(c: Context, err: unknown) {
