@@ -86,13 +86,24 @@ describe("modelTask", () => {
     expect((await runAgent({ provider: plain, runsDir: tmp(), task: TASK, agent: agent() })).toolRecords[1]!.isError).toBe(false);
   });
 
-  it("adds its own text once when that opens with the task", async () => {
-    const runsDir = tmp();
-    const modelTask = (task: string) => `${task}\nBe brief.`;
-    const first = await runAgent({ provider: new MockProvider([call("a")]), runsDir, task: "x", agent: agent({ modelTask, budgets: { maxSteps: 1 } }) });
-    const provider = new MockProvider([{ text: "done" }]);
-    await runAgent({ provider, runsDir, resume: first.runId, agent: agent({ modelTask }) });
-    expect(textOf(provider).match(/Be brief/g)).toHaveLength(1);
+  it("swaps the whole of what was shown before, whichever text opens with the other", async () => {
+    const TWO = "Question?\nHIDDEN-1";
+    const [longer, firstLine] = [(task: string) => `${task}\nBe brief.`, (task: string) => task.split("\n")[0]!];
+    for (const [before, now, shown] of [
+      [longer, longer, `${TWO}\nBe brief.`],
+      [undefined, firstLine, "Question?"],
+      [longer, firstLine, "Question?"],
+      [firstLine, undefined, TWO],
+    ] as const) {
+      const runsDir = tmp();
+      const with_ = (modelTask?: (task: string) => string) => agent({ ...(modelTask ? { modelTask } : {}), budgets: { maxSteps: 1 } });
+      const first = await runAgent({ provider: new MockProvider([call("a")]), runsDir, task: TWO, agent: with_(before) });
+      for (let i = 0; i < 2; i++) {
+        const provider = new MockProvider([call(String(i))]);
+        await runAgent({ provider, runsDir, resume: first.runId, agent: with_(now) });
+        expect(provider.requests[0]!.messages[0]!.content[0]).toEqual({ type: "text", text: shown });
+      }
+    }
   });
 
   it("holds on the SDK runtimes", async () => {

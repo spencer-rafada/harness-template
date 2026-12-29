@@ -20,6 +20,8 @@ import { defineTool } from "../tools/registry.js";
 export interface RunState {
   agent: string;
   task: string;
+  /** What the first message opens with, when the agent's `modelTask` chose another text than the task. */
+  modelTask?: string;
   messages: Message[];
   /** The calls of every finished tool step, kept even when `messages` is compacted. Missing in files saved before this field existed. */
   toolRecords?: ToolRecord[];

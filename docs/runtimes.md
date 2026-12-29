@@ -124,6 +124,7 @@ When a price changes, update the table and the date in that file and here.
 - **The caller's own `signal`:** `native` stops a model call for it too, and the run ends with `error`
   and the reason `aborted`. Both SDK adapters pass it to the SDK as the same abort as the limit, so a
   run stopped that way ends with `budget_exceeded` and `max time`.
+- **An `onLimit` hook** can still answer a run that reached this limit, which then ends as `completed`.
 - **Custom providers** get the signal as `signal` on `CompletionRequest`. Pass it to the client so the
   request stops too: the run ends either way, but a request that ignores it keeps going.
 - **In the trace,** a `native` call stopped this way is a `model_call` with `cutOff: true` and no token
